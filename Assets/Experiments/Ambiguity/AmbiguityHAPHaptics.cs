@@ -114,7 +114,7 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
             bool ctrlOn = _autoController != null && _autoController.enabled;
             Debug.Log($"[AmbiguityHAP] Present side={side} intensity={intensity} pascal={pascal:F0} focus={focus.position.ToString("F3")} " +
                       $"useIds=[{string.Join(",", ids)}] sceneDeviceIds=[{deviceIds.ToString().Trim()}] connected={backend.IsConnected} " +
-                      $"HAPController有効={ctrlOn}");
+                      $"HAPController有効={ctrlOn} 変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz(override={hardware.HasModulationOverride})");
         }
         backend.SendGroupedSingleFocus(focus.position, pascal, ids, hardware.ConnectedDevices);
     }
