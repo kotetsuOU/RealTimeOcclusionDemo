@@ -106,10 +106,16 @@ namespace Features.Haptics.Backends.Current
             int deviceCount = Math.Min(geometry.NumDevices, orderedDevices.Count);
 
             bool[][] maskBuffer = geometry.OutputMaskBuffer();
+            int enabledDevices = 0;
             for (int i = 0; i < maskBuffer.Length; i++)
             {
                 bool enabled = i < deviceCount && activeSet.Contains(orderedDevices[i].ID);
+                if (enabled) enabledDevices++;
                 Array.Fill(maskBuffer[i], enabled);
+            }
+            if (enabledDevices == 0)
+            {
+                UnityEngine.Debug.LogWarning("[CurrentBackend] SendGroupedSingleFocus: 指定のデバイス ID がシーンのデバイスと一致しません。全振動子がマスクされ、無音になります。");
             }
             TransducerMask mask = TransducerMask.Masked(maskBuffer);
 

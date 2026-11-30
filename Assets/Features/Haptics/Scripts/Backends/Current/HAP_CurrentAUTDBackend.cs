@@ -125,8 +125,20 @@ namespace Features.Haptics.Backends.Current
             EnqueueExclusiveCommand("SendGroupedSingleFocus", HAP_LogTriggers.TagLinkService, "Error in SendGroupedSingleFocus",
                 async (client, geometry, token) =>
                 {
-                    using var built = _patternBuilder.BuildGroupedSingleFocus(geometry, soundSpeed, position, pascal, ids, devices);
-                    await client.SendAsync(built.Command, token).ConfigureAwait(false);
+                    try
+                    {
+                        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                        using var built = _patternBuilder.BuildGroupedSingleFocus(geometry, soundSpeed, position, pascal, ids, devices);
+                        await client.SendAsync(built.Command, token).ConfigureAwait(false);
+                        double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                        UnityEngine.Debug.Log($"[CurrentBackend] SendGroupedSingleFocus OK pascal={pascal:F0} pos={position:F3} ids=[{string.Join(",", ids)}] ({ms:F1} ms)");
+                    }
+                    catch (System.Exception ex)
+                    {
+                        // AppLogger のタグが OFF でも見えるよう、直接出す
+                        UnityEngine.Debug.LogError($"[CurrentBackend] SendGroupedSingleFocus FAILED: {ex}");
+                        throw;
+                    }
                 });
         }
 

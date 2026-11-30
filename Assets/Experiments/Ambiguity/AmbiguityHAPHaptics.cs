@@ -29,12 +29,20 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
     [Tooltip("AM 変調の周波数（Hz）")]
     [SerializeField] private float modulationFreq = 250f;
 
+    [Header("診断")]
+    [Tooltip("出力のたびに、側・強度・音圧・焦点位置・接続状態・競合コンポーネントの状態を Console に出す")]
+    [SerializeField] private bool debugLog = true;
+
     [Header("競合回避")]
+    [Tooltip("ON なら、同じ GameObject にある HAP_AUTDHapticsController（既存の焦点送信）を、実験中は自動で止める。下のリストが空でも効く")]
+    [SerializeField] private bool autoDisableHapticsController = true;
     [Tooltip("実験中は止めたいコンポーネント（例: HAP_AUTDHapticsController、HAP_FoxBody/FootHapticsController など）。"
            + "これらが毎フレーム焦点を送ると、実験の出力が上書きされる")]
     [SerializeField] private MonoBehaviour[] disableWhileRunning;
 
     private bool[] _wasEnabled;
+    private HAP_AUTDHapticsController _autoController;
+    private bool _autoControllerWasEnabled;
 
     private void Reset() => hardware = FindFirstObjectByType<HAP_AUTDHardwareController>();
 
@@ -50,12 +58,23 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
                 disableWhileRunning[i].enabled = false;
             }
         }
+        if (autoDisableHapticsController && hardware != null)
+        {
+            _autoController = hardware.GetComponent<HAP_AUTDHapticsController>();
+            if (_autoController != null)
+            {
+                _autoControllerWasEnabled = _autoController.enabled;
+                _autoController.enabled = false;
+                if (debugLog) Debug.Log($"[AmbiguityHAP] HAP_AUTDHapticsController を停止しました（元: {_autoControllerWasEnabled}）。");
+            }
+        }
         if (hardware != null) hardware.SetModulationOverride(ModulationMode.Sine, modulationFreq);
     }
 
     private void OnDisable()
     {
         Stop();
+        if (_autoController != null) _autoController.enabled = _autoControllerWasEnabled;
         if (hardware != null) hardware.ClearModulationOverride();
         if (disableWhileRunning != null && _wasEnabled != null)
             for (int i = 0; i < disableWhileRunning.Length; i++)
@@ -87,6 +106,16 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
 
         int[] ids = side == AmbiguitySide.Upper ? upperDeviceIds : downDeviceIds;
         float pascal = intensity / 255f * maxPascal;
+
+        if (debugLog)
+        {
+            var deviceIds = new System.Text.StringBuilder();
+            foreach (var d in hardware.ConnectedDevices) deviceIds.Append(d.ID).Append(' ');
+            bool ctrlOn = _autoController != null && _autoController.enabled;
+            Debug.Log($"[AmbiguityHAP] Present side={side} intensity={intensity} pascal={pascal:F0} focus={focus.position.ToString("F3")} " +
+                      $"useIds=[{string.Join(",", ids)}] sceneDeviceIds=[{deviceIds.ToString().Trim()}] connected={backend.IsConnected} " +
+                      $"HAPController有効={ctrlOn}");
+        }
         backend.SendGroupedSingleFocus(focus.position, pascal, ids, hardware.ConnectedDevices);
     }
 
