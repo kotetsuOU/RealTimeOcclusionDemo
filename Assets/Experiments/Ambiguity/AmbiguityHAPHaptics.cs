@@ -33,6 +33,14 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
     [Tooltip("出力のたびに、側・強度・音圧・焦点位置・接続状態・競合コンポーネントの状態を Console に出す")]
     [SerializeField] private bool debugLog = true;
 
+    [Header("単体テスト（Play 中に、このコンポーネントの右上メニューから実行）")]
+    [Tooltip("テストで出す音圧（Pa）。DebugFocus（Maximize Duty）は 50000")]
+    [SerializeField] private float testPascal = 50000f;
+    [Tooltip("テストの提示時間（秒）")]
+    [SerializeField] private float testDurationSec = 2f;
+    [Tooltip("全デバイステスト用の焦点座標。DebugFocus で感じられた座標を入れる")]
+    [SerializeField] private Vector3 testWorldPosition = new Vector3(0.411f, 0.2098f, 0.27f);
+
     [Header("競合回避")]
     [Tooltip("ON なら、同じ GameObject にある HAP_AUTDHapticsController（既存の焦点送信）を、実験中は自動で止める。下のリストが空でも効く")]
     [SerializeField] private bool autoDisableHapticsController = true;
@@ -142,6 +150,52 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
                       $"HAPController有効={ctrlOn} 変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz(override={hardware.HasModulationOverride})");
         }
         backend.SendGroupedSingleFocus(focus.position, pascal, ids, hardware.ConnectedDevices);
+    }
+
+    // ------------------------------------------------------------------ 単体テスト
+
+    [ContextMenu("Test A: 全8台・テスト座標・テスト音圧（DebugFocus と同条件）")]
+    private void TestAllDevices()
+    {
+        if (hardware == null) return;
+        var ids = new System.Collections.Generic.List<int>();
+        foreach (var d in hardware.ConnectedDevices) ids.Add(d.ID);
+        StartCoroutine(TestRoutine("A 全デバイス", testWorldPosition, testPascal, ids));
+    }
+
+    [ContextMenu("Test B: 上グループのみ・Upper Focus 位置・テスト音圧")]
+    private void TestUpper()
+    {
+        if (upperFocus == null) { Debug.LogWarning("[AmbiguityHAP][Test] Upper Focus が未設定"); return; }
+        StartCoroutine(TestRoutine("B 上グループ", upperFocus.position, testPascal, new System.Collections.Generic.List<int>(upperDeviceIds)));
+    }
+
+    [ContextMenu("Test C: 下グループのみ・Down Focus 位置・テスト音圧")]
+    private void TestDown()
+    {
+        if (downFocus == null) { Debug.LogWarning("[AmbiguityHAP][Test] Down Focus が未設定"); return; }
+        StartCoroutine(TestRoutine("C 下グループ", downFocus.position, testPascal, new System.Collections.Generic.List<int>(downDeviceIds)));
+    }
+
+    [ContextMenu("Test D: 全8台・Upper Focus 位置・テスト音圧")]
+    private void TestAllAtUpperFocus()
+    {
+        if (hardware == null || upperFocus == null) return;
+        var ids = new System.Collections.Generic.List<int>();
+        foreach (var d in hardware.ConnectedDevices) ids.Add(d.ID);
+        StartCoroutine(TestRoutine("D 全デバイス・Upper Focus 位置", upperFocus.position, testPascal, ids));
+    }
+
+    private System.Collections.IEnumerator TestRoutine(string label, Vector3 pos, float pascal, System.Collections.Generic.List<int> ids)
+    {
+        var backend = hardware != null ? hardware.Backend : null;
+        if (backend == null || !backend.IsConnected) { Debug.LogWarning("[AmbiguityHAP][Test] 未接続"); yield break; }
+        EnsureSetup();
+        Debug.Log($"[AmbiguityHAP][Test] {label}: pos={pos.ToString("F3")} pascal={pascal:F0} ids=[{string.Join(",", ids)}] {testDurationSec:F1}s  変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz");
+        backend.SendGroupedSingleFocus(pos, pascal, ids, hardware.ConnectedDevices);
+        yield return new WaitForSecondsRealtime(testDurationSec);
+        Stop();
+        Debug.Log($"[AmbiguityHAP][Test] {label}: 終了");
     }
 
     public void Stop()
