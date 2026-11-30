@@ -114,6 +114,10 @@ namespace Features.Haptics.Editor
             EditorGUILayout.HelpBox("ON にしたデバイスはすべての出力で強制ミュート (Null) になります。", MessageType.None);
 
             EditorGUI.BeginChangeCheck();
+            disabler.excludeDisabledFromConnection = EditorGUILayout.ToggleLeft(
+                "Mute したデバイスを接続対象から除外 (電源OFF時用)",
+                disabler.excludeDisabledFromConnection);
+            EditorGUILayout.Space(2);
             for (int i = 0; i < devices.Length; i += 2)
             {
                 using (new EditorGUILayout.HorizontalScope())

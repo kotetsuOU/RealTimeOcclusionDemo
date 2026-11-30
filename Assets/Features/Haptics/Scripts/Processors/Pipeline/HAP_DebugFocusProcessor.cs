@@ -99,6 +99,19 @@ namespace Features.Haptics.Processors
         }
 
         /// <summary>
+        /// 現在実際に照射されている座標（知覚された仮想焦点）と、正解位置（実空間ターゲット）との差分から、
+        /// 有効な AUTD3Device 群を移動すべきワールド座標差分 (delta) を算出します。
+        /// </summary>
+        public static Vector3 CalculateDevicePositionDelta(
+            HAP_DebugFocusConfig config,
+            Vector3 currentOffset,
+            Vector3 trueTargetWorldPos)
+        {
+            Vector3 sentWorldPos = config.GetEffectiveFocusPosition(currentOffset);
+            return trueTargetWorldPos - sentWorldPos;
+        }
+
+        /// <summary>
         /// アクティブな AUTD3Device 群の平均中心から、平均照射方向へ指定距離だけ前方のデフォルト焦点位置を算出します。
         /// </summary>
         public static Vector3 ComputeDefaultArrayFrontPosition(IReadOnlyList<AUTD3Device> devices, float distanceMeters = 0.20f)

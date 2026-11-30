@@ -96,6 +96,11 @@ namespace Features.Haptics.Backends.Legacy
             return Task.CompletedTask;
         }
 
+        public void RefreshGeometry(IReadOnlyList<AUTD3Device> devices)
+        {
+            // Legacy SDK では Controller 内部に Geometry が保持されるため再構築しません。
+        }
+
         public void SendNull() => _hardwareConfigurator.SendNull(_autd, _sendLock);
 
         public void ApplyModulation(ModulationMode mode, float sineFreq, float staticAmp)

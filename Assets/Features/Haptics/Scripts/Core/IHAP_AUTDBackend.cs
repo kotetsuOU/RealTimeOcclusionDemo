@@ -31,6 +31,12 @@ namespace Features.Haptics.Core
         /// </summary>
         Task CloseAsync();
 
+        /// <summary>
+        /// シーン上の AUTD3Device の Transform 変更をバックエンドの Geometry へ再反映します。
+        /// </summary>
+        /// <param name="devices">最新の Transform を持つデバイス一覧</param>
+        void RefreshGeometry(IReadOnlyList<AUTD3Device> devices);
+
         /// <summary>出力停止（Null）を送信します。</summary>
         void SendNull();
 

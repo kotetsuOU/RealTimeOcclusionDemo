@@ -55,6 +55,9 @@ namespace Features.Haptics.Backends.Current
         public Task CloseAsync()
             => _session.CloseAsync();
 
+        public void RefreshGeometry(IReadOnlyList<AUTD3Device> devices)
+            => _session.RefreshGeometry(devices);
+
         public void SendNull()
         {
             EnqueueExclusiveCommand("SendNull", HAP_LogTriggers.TagLinkService, "Error in SendNull",

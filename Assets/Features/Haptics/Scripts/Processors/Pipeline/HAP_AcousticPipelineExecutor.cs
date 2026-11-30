@@ -40,8 +40,9 @@ namespace Features.Haptics.Processors
             if (hardwareController == null || !hardwareController.IsConnected) return;
 
             bool isDebugFocusActive = debugFocusConfig != null && debugFocusConfig.enableDebugFocus;
+            bool allDevicesMuted = debugDisabler != null && debugDisabler.AreAllDisabled(hardwareController.ConnectedDevices);
 
-            if (isDebugFocusActive || hasActiveTargets)
+            if (!allDevicesMuted && (isDebugFocusActive || hasActiveTargets))
             {
                 profiler.BeginTotal();
                 try

@@ -1,9 +1,11 @@
 #if UNITY_EDITOR
 #nullable enable
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using Core.Logging;
+using Features.Haptics.Config;
 using Features.Haptics.Debug;
 using Features.Haptics.Processors;
 
@@ -112,15 +114,39 @@ namespace Features.Haptics.Editor
         }
 
         /// <summary>
-        /// 実空間の正解位置と現在照射座標の差分から、TransformLoader.offset を自動計算・更新します。
+        /// Debug タブ（<see cref="HAP_AUTDDebugDisabler"/>）で無効化されていない有効な AUTD3Device 一覧を ID 昇順で取得します。
+        /// </summary>
+        public static List<AUTD3Device> ResolveActiveCalibrationDevices(HAP_AUTDHapticsController ctrl)
+        {
+            var disabler = ctrl.debugDisabler
+                        ?? ctrl.GetComponent<HAP_AUTDDebugDisabler>()
+                        ?? ctrl.GetComponentInChildren<HAP_AUTDDebugDisabler>();
+
+            return Object.FindObjectsByType<AUTD3Device>(FindObjectsSortMode.None)
+                .Where(d => d != null && d.gameObject.activeInHierarchy && (disabler == null || !disabler.IsDisabled(d.ID)))
+                .OrderBy(d => d.ID)
+                .ToList();
+        }
+
+        /// <summary>
+        /// 実空間の正解位置と現在照射座標の差分から、設定に応じて TransformLoader.offset または有効な AUTD3Device の Transform を自動補正します。
         /// </summary>
         public static void ApplyDifferenceCalibration(HAP_EditorContext ctx)
         {
             var ctrl = ctx.Controller;
             var cfg = ctrl.debugFocusConfig;
-            if (cfg.referenceTrueTarget == null || ctrl.transformLoader == null) return;
+            if (cfg.referenceTrueTarget == null) return;
 
             Vector3 truePos = cfg.referenceTrueTarget.position;
+
+            if (cfg.calibrationTargetMode == CalibrationTargetMode.ActiveDeviceTransform)
+            {
+                ApplyDeviceTransformCalibration(ctx, ctrl, cfg, truePos);
+                return;
+            }
+
+            if (ctrl.transformLoader == null) return;
+
             Vector3 newOffset = HAP_DebugFocusProcessor.CalculateCalibratedOffset(cfg, ctrl.transformLoader.offset, truePos);
 
             if (ctx.TlOffsetProp != null)
@@ -140,8 +166,53 @@ namespace Features.Haptics.Editor
                 SetFocusWorldPosition(ctx, truePos);
             }
 
+            if (Application.isPlaying && HAP_DebugFocusPlayStatePersistence.PreservePlayChanges)
+            {
+                HAP_DebugFocusPlayStatePersistence.SavePlayState(ctrl);
+            }
+
             AppLogger.Log(ctrl, HAP_LogTriggers.TagCalibration,
                 $"[DebugFocus] Calibrated Offset: trueTarget={truePos:F4}, newOffset={newOffset:F4}");
+        }
+
+        private static void ApplyDeviceTransformCalibration(
+            HAP_EditorContext ctx,
+            HAP_AUTDHapticsController ctrl,
+            HAP_DebugFocusConfig cfg,
+            Vector3 truePos)
+        {
+            var activeDevices = ResolveActiveCalibrationDevices(ctrl);
+            if (activeDevices.Count == 0)
+            {
+                AppLogger.LogWarning(ctrl, HAP_LogTriggers.TagCalibration,
+                    "[DebugFocus] 有効な AUTD3Device が見つからないため、デバイス座標のキャリブレーションを実行できませんでした。");
+                return;
+            }
+
+            Vector3 delta = HAP_DebugFocusProcessor.CalculateDevicePositionDelta(cfg, ctrl.offset, truePos);
+            for (int i = 0; i < activeDevices.Count; i++)
+            {
+                var dev = activeDevices[i];
+                Undo.RecordObject(dev.transform, "Calibrate Active AUTD Device Transforms");
+                dev.transform.position += delta;
+                EditorUtility.SetDirty(dev.transform);
+            }
+
+            SetFocusWorldPosition(ctx, truePos);
+
+            if (Application.isPlaying && ctrl.hardwareController != null)
+            {
+                ctrl.hardwareController.RefreshDeviceGeometry();
+            }
+
+            if (Application.isPlaying && HAP_DebugFocusPlayStatePersistence.PreservePlayChanges)
+            {
+                HAP_DebugFocusPlayStatePersistence.SavePlayState(ctrl);
+            }
+
+            string deviceIds = string.Join(", ", activeDevices.Select(d => d.ID));
+            AppLogger.Log(ctrl, HAP_LogTriggers.TagCalibration,
+                $"[DebugFocus] Calibrated Active Device Transforms (IDs: [{deviceIds}]): trueTarget={truePos:F4}, delta={delta:F4}");
         }
 
         private static Vector3? TryResolveActiveTargetPosition(HAP_AUTDHapticsController ctrl)

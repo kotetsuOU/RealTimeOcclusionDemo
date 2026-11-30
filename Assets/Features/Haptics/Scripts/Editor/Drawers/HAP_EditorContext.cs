@@ -56,6 +56,7 @@ namespace Features.Haptics.Editor
         public SerializedProperty DbgForceSineProp { get; }
         public SerializedProperty DbgSineFreqProp { get; }
         public SerializedProperty DbgApplyOffsetProp { get; }
+        public SerializedProperty DbgCalibrationTargetModeProp { get; }
         public SerializedProperty DbgReferenceTargetProp { get; }
         public SerializedProperty DbgShowGizmoProp { get; }
 
@@ -124,6 +125,7 @@ namespace Features.Haptics.Editor
             DbgForceSineProp = so.FindProperty("debugFocusConfig.forceSineModulation");
             DbgSineFreqProp = so.FindProperty("debugFocusConfig.debugSineFrequency");
             DbgApplyOffsetProp = so.FindProperty("debugFocusConfig.applyCalibrationOffset");
+            DbgCalibrationTargetModeProp = so.FindProperty("debugFocusConfig.calibrationTargetMode");
             DbgReferenceTargetProp = so.FindProperty("debugFocusConfig.referenceTrueTarget");
             DbgShowGizmoProp = so.FindProperty("debugFocusConfig.showFocusGizmo");
 

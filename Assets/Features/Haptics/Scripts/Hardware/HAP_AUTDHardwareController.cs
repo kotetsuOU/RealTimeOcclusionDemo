@@ -97,6 +97,55 @@ public class HAP_AUTDHardwareController : MonoBehaviour
             .OrderBy(obj => obj.ID)
             .ToList();
 
+        var debugDisabler = GetComponent<HAP_AUTDDebugDisabler>();
+        if (debugDisabler == null) debugDisabler = GetComponentInParent<HAP_AUTDDebugDisabler>();
+        if (debugDisabler == null) debugDisabler = FindAnyObjectByType<HAP_AUTDDebugDisabler>(FindObjectsInactive.Include);
+        if (debugDisabler == null)
+        {
+            var hapticsCtrl = FindAnyObjectByType<HAP_AUTDHapticsController>(FindObjectsInactive.Include);
+            if (hapticsCtrl != null) debugDisabler = hapticsCtrl.debugDisabler;
+        }
+
+        if (debugDisabler != null)
+        {
+            string mutedIds = string.Join(", ", ConnectedDevices.Where(d => debugDisabler.IsDisabled(d.ID)).Select(d => d.ID));
+            AppLogger.Log(this, HAP_LogTriggers.TagLinkService,
+                $"[HAP_Hardware] DebugDisabler detected: excludeFromConn={debugDisabler.excludeDisabledFromConnection}, mutedIDs=[{mutedIds}], totalDevices={ConnectedDevices.Count}");
+
+            if (debugDisabler.AreAllDisabled(ConnectedDevices))
+            {
+                AppLogger.Log(this, HAP_LogTriggers.TagLinkService,
+                    "[HAP_Hardware] All AUTD3 devices are muted by HAP_AUTDDebugDisabler. Skipping hardware connection.");
+                return;
+            }
+
+            if (debugDisabler.excludeDisabledFromConnection)
+            {
+                int beforeCount = ConnectedDevices.Count;
+                ConnectedDevices = ConnectedDevices
+                    .Where(d => !debugDisabler.IsDisabled(d.ID))
+                    .ToList();
+
+                if (ConnectedDevices.Count != beforeCount)
+                {
+                    AppLogger.Log(this, HAP_LogTriggers.TagLinkService,
+                        $"[HAP_Hardware] Excluded muted devices from connection: {beforeCount} -> {ConnectedDevices.Count} device(s).");
+                }
+
+                if (ConnectedDevices.Count == 0)
+                {
+                    AppLogger.Log(this, HAP_LogTriggers.TagLinkService,
+                        "[HAP_Hardware] No enabled AUTD3 devices remain after mute filtering. Skipping hardware connection.");
+                    return;
+                }
+            }
+        }
+        else
+        {
+            AppLogger.Log(this, HAP_LogTriggers.TagLinkService,
+                "[HAP_Hardware] No HAP_AUTDDebugDisabler found in scene.");
+        }
+
         string linkTarget = linkType switch
         {
             AUTDLinkType.SOEM => soemAdapterName,
@@ -169,6 +218,15 @@ public class HAP_AUTDHardwareController : MonoBehaviour
     public void SetNull()
     {
         _backend?.SendNull();
+    }
+
+    /// <summary>
+    /// シーン上の <see cref="AUTD3Device"/> の現在 Transform をバックエンドの Geometry へ再反映します。
+    /// </summary>
+    public void RefreshDeviceGeometry()
+    {
+        if (_backend == null || !_backend.IsConnected) return;
+        _backend.RefreshGeometry(ConnectedDevices);
     }
 
     private bool _isShuttingDown = false;

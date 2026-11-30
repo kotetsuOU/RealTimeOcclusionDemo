@@ -1,4 +1,4 @@
-#if UNITY_EDITOR
+﻿#if UNITY_EDITOR
 #nullable enable
 using UnityEditor;
 using UnityEngine;
@@ -60,15 +60,18 @@ namespace Features.Haptics.Editor
                 if (ctx.StmModeProp != null) EditorGUILayout.PropertyField(ctx.StmModeProp, new GUIContent("STM モード"));
                 if (ctx.StmFrequencyProp != null) EditorGUILayout.PropertyField(ctx.StmFrequencyProp, new GUIContent("STM 再生周波数 (Hz)"));
 
-                var stmMode = (HapticsSTMMode)ctx.StmModeProp.enumValueIndex;
-                if (stmMode == HapticsSTMMode.FociSTM)
+                if (ctx.StmModeProp != null)
                 {
-                    EditorGUILayout.HelpBox("FociSTM: ハードウェア（FPGA）で単焦点の軌跡を高速再生します（軽量）。", MessageType.None);
-                }
-                else if (stmMode == HapticsSTMMode.GainSTM)
-                {
-                    if (ctx.GainStmModeProp != null) EditorGUILayout.PropertyField(ctx.GainStmModeProp, new GUIContent("Gain STM モード"));
-                    EditorGUILayout.HelpBox("GainSTM: CPU上でGSPATホログラム波形を全フレーム事前生成し、マルチフォーカスの軌跡を再生します。", MessageType.None);
+                    var stmMode = (HapticsSTMMode)ctx.StmModeProp.enumValueIndex;
+                    if (stmMode == HapticsSTMMode.FociSTM)
+                    {
+                        EditorGUILayout.HelpBox("FociSTM: ハードウェア（FPGA）で単焦点の軌跡を高速再生します（軽量）。", MessageType.None);
+                    }
+                    else if (stmMode == HapticsSTMMode.GainSTM)
+                    {
+                        if (ctx.GainStmModeProp != null) EditorGUILayout.PropertyField(ctx.GainStmModeProp, new GUIContent("Gain STM モード"));
+                        EditorGUILayout.HelpBox("GainSTM: CPU上でGSPATホログラム波形を全フレーム事前生成し、マルチフォーカスの軌跡を再生します。", MessageType.None);
+                    }
                 }
 
                 EditorGUILayout.Space(4);

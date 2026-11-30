@@ -1,9 +1,11 @@
 #if UNITY_EDITOR
 #nullable enable
 using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using Core.Logging;
+using Features.Haptics.Config;
 using Features.Haptics.Debug;
 
 namespace Features.Haptics.Editor
@@ -19,6 +21,14 @@ namespace Features.Haptics.Editor
         private const string PrefStateKey = "HAP_DebugFocus_SavedPlayState";
 
         [Serializable]
+        private struct DeviceTransformSnapshot
+        {
+            public int deviceId;
+            public Vector3 localPosition;
+            public Quaternion localRotation;
+        }
+
+        [Serializable]
         private class PlayModeCalibrationSnapshot
         {
             public string controllerObjectName = "";
@@ -29,8 +39,10 @@ namespace Features.Haptics.Editor
             public bool forceSineModulation;
             public float debugSineFrequency;
             public bool applyCalibrationOffset;
+            public CalibrationTargetMode calibrationTargetMode;
             public bool showFocusGizmo;
             public Vector3 calibrationOffset;
+            public List<DeviceTransformSnapshot> deviceTransforms = new List<DeviceTransformSnapshot>();
         }
 
         static HAP_DebugFocusPlayStatePersistence()
@@ -79,9 +91,24 @@ namespace Features.Haptics.Editor
                 forceSineModulation = ctrl.debugFocusConfig.forceSineModulation,
                 debugSineFrequency = ctrl.debugFocusConfig.debugSineFrequency,
                 applyCalibrationOffset = ctrl.debugFocusConfig.applyCalibrationOffset,
+                calibrationTargetMode = ctrl.debugFocusConfig.calibrationTargetMode,
                 showFocusGizmo = ctrl.debugFocusConfig.showFocusGizmo,
                 calibrationOffset = ctrl.offset,
             };
+
+            var devices = UnityEngine.Object.FindObjectsByType<AUTD3Device>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < devices.Length; i++)
+            {
+                var dev = devices[i];
+                if (dev == null) continue;
+
+                snapshot.deviceTransforms.Add(new DeviceTransformSnapshot
+                {
+                    deviceId = dev.ID,
+                    localPosition = dev.transform.localPosition,
+                    localRotation = dev.transform.localRotation,
+                });
+            }
 
             EditorPrefs.SetString(PrefStateKey, JsonUtility.ToJson(snapshot));
         }
@@ -127,6 +154,7 @@ namespace Features.Haptics.Editor
                 ctrl.debugFocusConfig.forceSineModulation = snapshot.forceSineModulation;
                 ctrl.debugFocusConfig.debugSineFrequency = snapshot.debugSineFrequency > 0f ? snapshot.debugSineFrequency : 150f;
                 ctrl.debugFocusConfig.applyCalibrationOffset = snapshot.applyCalibrationOffset;
+                ctrl.debugFocusConfig.calibrationTargetMode = snapshot.calibrationTargetMode;
                 ctrl.debugFocusConfig.showFocusGizmo = snapshot.showFocusGizmo;
                 EditorUtility.SetDirty(ctrl);
 
@@ -136,11 +164,42 @@ namespace Features.Haptics.Editor
                     ctrl.transformLoader.offset = snapshot.calibrationOffset;
                     EditorUtility.SetDirty(ctrl.transformLoader);
                 }
+
+                RestoreDeviceTransforms(snapshot.deviceTransforms);
             }
             catch (Exception ex)
             {
                 AppLogger.LogWarning(null, HAP_LogTriggers.TagCalibration,
                     $"[HAP_DebugFocusPlayStatePersistence] Failed to restore PlayMode state: {ex.Message}");
+            }
+        }
+
+        private static void RestoreDeviceTransforms(List<DeviceTransformSnapshot>? deviceSnapshots)
+        {
+            if (deviceSnapshots == null || deviceSnapshots.Count == 0) return;
+
+            var byId = new Dictionary<int, DeviceTransformSnapshot>(deviceSnapshots.Count);
+            for (int i = 0; i < deviceSnapshots.Count; i++)
+            {
+                byId[deviceSnapshots[i].deviceId] = deviceSnapshots[i];
+            }
+
+            var devices = UnityEngine.Object.FindObjectsByType<AUTD3Device>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < devices.Length; i++)
+            {
+                var dev = devices[i];
+                if (dev == null || !byId.TryGetValue(dev.ID, out var snap)) continue;
+
+                if (dev.transform.localPosition == snap.localPosition &&
+                    dev.transform.localRotation == snap.localRotation)
+                {
+                    continue;
+                }
+
+                Undo.RecordObject(dev.transform, "Preserve AUTD Device Transform");
+                dev.transform.localPosition = snap.localPosition;
+                dev.transform.localRotation = snap.localRotation;
+                EditorUtility.SetDirty(dev.transform);
             }
         }
     }

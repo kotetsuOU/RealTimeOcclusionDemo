@@ -193,6 +193,20 @@ namespace Features.Haptics.Editor
                 EditorGUILayout.PropertyField(ctx.DbgApplyOffsetProp, new GUIContent("全体オフセットを適用"));
             }
 
+            if (ctx.DbgCalibrationTargetModeProp != null)
+            {
+                EditorGUILayout.PropertyField(ctx.DbgCalibrationTargetModeProp, new GUIContent("補正適用先モード"));
+            }
+
+            if (cfg.calibrationTargetMode == Config.CalibrationTargetMode.ActiveDeviceTransform)
+            {
+                var activeDevices = HAP_DebugFocusSceneActions.ResolveActiveCalibrationDevices(ctrl);
+                string activeLabel = activeDevices.Count > 0
+                    ? $"対象 AUTD (Debug有効): {activeDevices.Count}台 [ID: {string.Join(", ", activeDevices.ConvertAll(d => d.ID))}]"
+                    : "対象 AUTD (Debug有効): 0台（すべて無効または未配置）";
+                EditorGUILayout.HelpBox(activeLabel, activeDevices.Count > 0 ? MessageType.Info : MessageType.Warning);
+            }
+
             if (ctx.TransformLoaderSO != null && ctx.TlOffsetProp != null)
             {
                 using (new EditorGUILayout.HorizontalScope())
@@ -215,9 +229,16 @@ namespace Features.Haptics.Editor
                 EditorGUILayout.PropertyField(ctx.DbgReferenceTargetProp, new GUIContent("正解位置 Transform"));
             }
 
-            using (new EditorGUI.DisabledScope(cfg.referenceTrueTarget == null || ctrl.transformLoader == null))
+            bool isGlobalOffsetMissingLoader =
+                cfg.calibrationTargetMode == Config.CalibrationTargetMode.GlobalOffset && ctrl.transformLoader == null;
+
+            using (new EditorGUI.DisabledScope(cfg.referenceTrueTarget == null || isGlobalOffsetMissingLoader))
             {
-                if (GUILayout.Button("📐 知覚位置と正解位置の差分から Offset を自動補正", GUILayout.Height(24)))
+                string buttonLabel = cfg.calibrationTargetMode == Config.CalibrationTargetMode.ActiveDeviceTransform
+                    ? "📐 知覚位置と正解位置の差分から有効 AUTD の Transform を自動補正"
+                    : "📐 知覚位置と正解位置の差分から Offset を自動補正";
+
+                if (GUILayout.Button(buttonLabel, GUILayout.Height(24)))
                 {
                     HAP_DebugFocusSceneActions.ApplyDifferenceCalibration(ctx);
                 }

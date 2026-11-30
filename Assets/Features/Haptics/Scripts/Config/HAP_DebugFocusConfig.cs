@@ -6,6 +6,18 @@ using UnityEngine;
 namespace Features.Haptics.Config
 {
     /// <summary>
+    /// 単焦点差分キャリブレーション時の座標補正適用先。
+    /// </summary>
+    public enum CalibrationTargetMode
+    {
+        /// <summary>全デバイス共通の TransformLoader.offset を更新します。</summary>
+        GlobalOffset = 0,
+
+        /// <summary>Debug タブで有効（非ミュート）な AUTD3Device の Transform 位置を直接移動します。</summary>
+        ActiveDeviceTransform = 1
+    }
+
+    /// <summary>
     /// 単焦点デバッグ照射および空間キャリブレーション（位置合わせ）に関する設定パラメータを保持する設定クラス。
     /// 有効時は通常パイプライン（AutoHCD / ObjectTarget）より優先して単焦点（Naive）を連続照射します。
     /// </summary>
@@ -37,6 +49,9 @@ namespace Features.Haptics.Config
 
         [Tooltip("有効にすると、TransformLoader の全体焦点オフセット (offset) を加算した座標へ照射します。")]
         public bool applyCalibrationOffset = true;
+
+        [Tooltip("差分キャリブレーションの適用先。GlobalOffset は全体オフセットを更新し、ActiveDeviceTransform は Debug で有効な AUTD3Device の Transform を直接移動します。")]
+        public CalibrationTargetMode calibrationTargetMode = CalibrationTargetMode.GlobalOffset;
 
         [Tooltip("差分キャリブレーション用の実空間リファレンス（正解位置 Transform）。")]
         public Transform? referenceTrueTarget = null;

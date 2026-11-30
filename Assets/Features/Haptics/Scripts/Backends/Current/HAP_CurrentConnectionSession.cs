@@ -72,10 +72,7 @@ namespace Features.Haptics.Backends.Current
             }
 
             var orderedDevices = devices.OrderBy(obj => obj.ID).ToList();
-            var sdkDevices = orderedDevices.Select(obj => new Autd3(
-                obj.transform.position,
-                HAP_DeviceOrientationHelper.GetCurrentSdkRotation(obj)
-            )).ToList();
+            var sdkDevices = BuildSdkDevices(orderedDevices);
 
             _lifecycleCts?.Dispose();
             _lifecycleCts = new CancellationTokenSource();
@@ -142,6 +139,27 @@ namespace Features.Haptics.Backends.Current
                 AppLogger.LogError(null, HAP_LogTriggers.TagLinkService, $"[CurrentBackend] Failed to connect: {ex.Message}");
             }
         }
+
+        /// <summary>
+        /// シーン上の AUTD3Device の Transform 変更をバックエンドの Geometry へ再反映します。
+        /// </summary>
+        public void RefreshGeometry(IReadOnlyList<AUTD3Device> devices)
+        {
+            if (devices == null || devices.Count == 0) return;
+
+            var orderedDevices = devices.OrderBy(obj => obj.ID).ToList();
+            var sdkDevices = BuildSdkDevices(orderedDevices);
+            _geometry = new Geometry(sdkDevices);
+
+            AppLogger.Log(null, HAP_LogTriggers.TagCalibration,
+                $"[CurrentBackend] Refreshed Geometry for {sdkDevices.Count} device(s).");
+        }
+
+        private static List<Autd3> BuildSdkDevices(IReadOnlyList<AUTD3Device> orderedDevices)
+            => orderedDevices.Select(obj => new Autd3(
+                obj.transform.position,
+                HAP_DeviceOrientationHelper.GetCurrentSdkRotation(obj)
+            )).ToList();
 
         /// <summary>
         /// 進行中コマンドを中断し、Null・サイレンサー無効化・ファン停止を送信したうえで安全に切断します。
