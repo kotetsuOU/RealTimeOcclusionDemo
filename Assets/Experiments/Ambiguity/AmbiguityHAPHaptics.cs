@@ -43,6 +43,7 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
     private bool[] _wasEnabled;
     private HAP_AUTDHapticsController _autoController;
     private bool _autoControllerWasEnabled;
+    private bool _autoControllerHandled;
 
     private void Reset() => hardware = FindFirstObjectByType<HAP_AUTDHardwareController>();
 
@@ -58,23 +59,45 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
                 disableWhileRunning[i].enabled = false;
             }
         }
-        if (autoDisableHapticsController && hardware != null)
+        Debug.Log($"[AmbiguityHAP] OnEnable: hardware={(hardware != null ? hardware.name : "null")} autoDisable={autoDisableHapticsController}");
+        EnsureSetup();
+    }
+
+    /// <summary>
+    /// 既存の焦点送信（HAP_AUTDHapticsController）の停止と、AM 変調（Sine）のオーバーライドを、確実に有効にする。
+    /// 起動時だけでなく Present の直前にも呼ぶ（既存コントローラーが毎フレーム ClearModulationOverride することがあるため）。
+    /// </summary>
+    private void EnsureSetup()
+    {
+        if (hardware == null) return;
+
+        if (autoDisableHapticsController)
         {
-            _autoController = hardware.GetComponent<HAP_AUTDHapticsController>();
-            if (_autoController != null)
+            if (_autoController == null)
             {
-                _autoControllerWasEnabled = _autoController.enabled;
-                _autoController.enabled = false;
-                if (debugLog) Debug.Log($"[AmbiguityHAP] HAP_AUTDHapticsController を停止しました（元: {_autoControllerWasEnabled}）。");
+                _autoController = hardware.GetComponent<HAP_AUTDHapticsController>();
+                if (_autoController == null) _autoController = FindFirstObjectByType<HAP_AUTDHapticsController>();
+            }
+            if (_autoController != null && _autoController.enabled)
+            {
+                if (!_autoControllerHandled)
+                {
+                    _autoControllerWasEnabled = true;
+                    _autoControllerHandled = true;
+                }
+                _autoController.enabled = false;   // OnDisable で出力停止とオーバーライド解除が走る
+                Debug.Log("[AmbiguityHAP] HAP_AUTDHapticsController を停止しました。");
             }
         }
-        if (hardware != null) hardware.SetModulationOverride(ModulationMode.Sine, modulationFreq);
+
+        hardware.SetModulationOverride(ModulationMode.Sine, modulationFreq);
     }
 
     private void OnDisable()
     {
         Stop();
-        if (_autoController != null) _autoController.enabled = _autoControllerWasEnabled;
+        if (_autoController != null && _autoControllerHandled) _autoController.enabled = _autoControllerWasEnabled;
+        _autoControllerHandled = false;
         if (hardware != null) hardware.ClearModulationOverride();
         if (disableWhileRunning != null && _wasEnabled != null)
             for (int i = 0; i < disableWhileRunning.Length; i++)
@@ -97,6 +120,8 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
             return;
         }
 
+        EnsureSetup();
+
         Transform focus = side == AmbiguitySide.Upper ? upperFocus : downFocus;
         if (focus == null)
         {
@@ -111,7 +136,7 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
         {
             var deviceIds = new System.Text.StringBuilder();
             foreach (var d in hardware.ConnectedDevices) deviceIds.Append(d.ID).Append(' ');
-            bool ctrlOn = _autoController != null && _autoController.enabled;
+            string ctrlOn = _autoController == null ? "未検出" : _autoController.enabled.ToString();
             Debug.Log($"[AmbiguityHAP] Present side={side} intensity={intensity} pascal={pascal:F0} focus={focus.position.ToString("F3")} " +
                       $"useIds=[{string.Join(",", ids)}] sceneDeviceIds=[{deviceIds.ToString().Trim()}] connected={backend.IsConnected} " +
                       $"HAPController有効={ctrlOn} 変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz(override={hardware.HasModulationOverride})");
