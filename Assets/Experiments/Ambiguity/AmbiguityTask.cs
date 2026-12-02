@@ -68,7 +68,7 @@ public class AmbiguityTask : MonoBehaviour
     [TextArea(4, 10)] public string instructionText =
         "これから、手に弱い振動が出ます。\n"
       + "振動が手のひら側（上）と手の甲側（下）のどちらから来たかを、感じたままキーで答えてください。\n"
-      + "↑：手のひら側　↓：手の甲側　Space：感じなかった\n"
+      + "↑：手のひら側　↓：手の甲側　→：感じなかった\n"
       + "手は動かさず、画面中央の＋を見ていてください。\n"
       + "約3秒以内に答えてください。";
     [TextArea(2, 5)] public string restText = "休憩です。";
@@ -157,6 +157,11 @@ public class AmbiguityTask : MonoBehaviour
             Debug.LogWarning("[Ambiguity] 触覚出力が未設定のため、ダミー出力（ログのみ）で動作します。");
             _haptics = gameObject.AddComponent<AmbiguityLogOnlyHaptics>();
         }
+
+        // 回答キーの変更（Space → →）に伴う、旧文言からの移行。
+        // 教示文はシーンに保存された値が優先されるため、旧い文言が残っていても、新しいキーの表記にそろえる
+        if (!string.IsNullOrEmpty(instructionText))
+            instructionText = instructionText.Replace("Space：感じなかった", "→：感じなかった");
 
         SetVisual(false);
         if (participantDisplay != null) { participantDisplay.ShowFixation(false); participantDisplay.ShowMessage(""); }
@@ -563,11 +568,11 @@ public class AmbiguityTask : MonoBehaviour
         if (kb == null) return false;
         if (kb.upArrowKey.wasPressedThisFrame) response = "up";
         else if (kb.downArrowKey.wasPressedThisFrame) response = "down";
-        else if (kb.spaceKey.wasPressedThisFrame) response = "felt_nothing";
+        else if (kb.rightArrowKey.wasPressedThisFrame) response = "felt_nothing";
 #else
         if (Input.GetKeyDown(KeyCode.UpArrow)) response = "up";
         else if (Input.GetKeyDown(KeyCode.DownArrow)) response = "down";
-        else if (Input.GetKeyDown(KeyCode.Space)) response = "felt_nothing";
+        else if (Input.GetKeyDown(KeyCode.RightArrow)) response = "felt_nothing";
 #endif
         return response != null;
     }

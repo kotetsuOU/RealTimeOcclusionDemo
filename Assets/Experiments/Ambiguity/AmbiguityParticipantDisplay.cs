@@ -20,6 +20,8 @@ public class AmbiguityParticipantDisplay : MonoBehaviour
     [SerializeField] private TMP_Text fixationText;
     [Tooltip("教示・案内文")]
     [SerializeField] private TMP_Text messageText;
+    [Tooltip("注視点として表示する文字。シーンの TMP が初期文字「New Text」のままでも、起動時にこの文字で上書きする。空なら上書きしない")]
+    [SerializeField] private string fixationSymbol = "+";
 
     [Header("ハーフミラー対応")]
     [Tooltip("ON なら鏡像でも読める向きに反転する。SRDMirrorCamera が既に鏡像にしている場合は OFF から試す")]
@@ -50,6 +52,7 @@ public class AmbiguityParticipantDisplay : MonoBehaviour
 
     private void Awake()
     {
+        if (fixationText != null && !string.IsNullOrEmpty(fixationSymbol)) fixationText.text = fixationSymbol;
         if (useQuad) SetupQuad();
         else ApplyMirrorRoot();
     }
