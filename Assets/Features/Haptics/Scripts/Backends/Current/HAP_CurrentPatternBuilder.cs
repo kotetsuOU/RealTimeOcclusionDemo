@@ -97,7 +97,8 @@ namespace Features.Haptics.Backends.Current
             UnityEngine.Vector3 position,
             float pascal,
             IReadOnlyList<int> activeDeviceIds,
-            IReadOnlyList<AUTD3Device> connectedDevices)
+            IReadOnlyList<AUTD3Device> connectedDevices,
+            bool invertMask = false)
         {
             Length wavelength = Pattern.Wavelength(soundSpeed * m / s);
 
@@ -109,15 +110,19 @@ namespace Features.Haptics.Backends.Current
             int enabledDevices = 0;
             for (int i = 0; i < maskBuffer.Length; i++)
             {
-                bool enabled = i < deviceCount && activeSet.Contains(orderedDevices[i].ID);
-                if (enabled) enabledDevices++;
-                Array.Fill(maskBuffer[i], enabled);
+                bool active = i < deviceCount && activeSet.Contains(orderedDevices[i].ID);
+                if (active) enabledDevices++;
+                Array.Fill(maskBuffer[i], invertMask ? !active : active);
             }
+            // 全デバイスが対象なら、DebugFocus（既存パイプライン）と同じ AllEnabled を使う。
+            // マスクの true/false の意味に依存しないので、経路の切り分けになる
+            bool allActive = deviceCount > 0 && enabledDevices == deviceCount && !invertMask;
             if (enabledDevices == 0)
             {
                 UnityEngine.Debug.LogWarning("[CurrentBackend] SendGroupedSingleFocus: 指定のデバイス ID がシーンのデバイスと一致しません。全振動子がマスクされ、無音になります。");
             }
-            TransducerMask mask = TransducerMask.Masked(maskBuffer);
+            TransducerMask mask = allActive ? TransducerMask.AllEnabled : TransducerMask.Masked(maskBuffer);
+            UnityEngine.Debug.Log($"[CurrentBackend] BuildGroupedSingleFocus: mask={(allActive ? "AllEnabled" : "Masked")} activeDevices={enabledDevices}/{deviceCount} invertMask={invertMask}");
 
             var targets = new[]
             {

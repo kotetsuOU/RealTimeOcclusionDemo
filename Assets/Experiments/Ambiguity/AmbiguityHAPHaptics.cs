@@ -41,6 +41,11 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
     [Tooltip("全デバイステスト用の焦点座標。DebugFocus で感じられた座標を入れる")]
     [SerializeField] private Vector3 testWorldPosition = new Vector3(0.411f, 0.2098f, 0.27f);
 
+    [Tooltip("診断用。0 なら 1 回だけ送る。正の値なら、その間隔(ms)で同じ焦点を送り続ける（DebugFocus は約 25 ms ごとに送り続けている）")]
+    [SerializeField] private float testResendIntervalMs = 0f;
+    [Tooltip("診断用。振動子マスクの true/false の意味が逆だった場合に、反転して試す（上下の出し分けに影響。全デバイスのテストには影響しない）")]
+    [SerializeField] private bool invertMask = false;
+
     [Header("競合回避")]
     [Tooltip("ON なら、同じ GameObject にある HAP_AUTDHapticsController（既存の焦点送信）を、実験中は自動で止める。下のリストが空でも効く")]
     [SerializeField] private bool autoDisableHapticsController = true;
@@ -149,7 +154,7 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
                       $"useIds=[{string.Join(",", ids)}] sceneDeviceIds=[{deviceIds.ToString().Trim()}] connected={backend.IsConnected} " +
                       $"HAPController有効={ctrlOn} 変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz(override={hardware.HasModulationOverride})");
         }
-        backend.SendGroupedSingleFocus(focus.position, pascal, ids, hardware.ConnectedDevices);
+        backend.SendGroupedSingleFocus(focus.position, pascal, ids, hardware.ConnectedDevices, invertMask);
     }
 
     // ------------------------------------------------------------------ 単体テスト
@@ -192,8 +197,20 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
         if (backend == null || !backend.IsConnected) { Debug.LogWarning("[AmbiguityHAP][Test] 未接続"); yield break; }
         EnsureSetup();
         Debug.Log($"[AmbiguityHAP][Test] {label}: pos={pos.ToString("F3")} pascal={pascal:F0} ids=[{string.Join(",", ids)}] {testDurationSec:F1}s  変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz");
-        backend.SendGroupedSingleFocus(pos, pascal, ids, hardware.ConnectedDevices);
-        yield return new WaitForSecondsRealtime(testDurationSec);
+        backend.SendGroupedSingleFocus(pos, pascal, ids, hardware.ConnectedDevices, invertMask);
+        if (testResendIntervalMs > 0f)
+        {
+            float end = Time.realtimeSinceStartup + testDurationSec;
+            while (Time.realtimeSinceStartup < end)
+            {
+                yield return new WaitForSecondsRealtime(testResendIntervalMs / 1000f);
+                backend.SendGroupedSingleFocus(pos, pascal, ids, hardware.ConnectedDevices, invertMask);
+            }
+        }
+        else
+        {
+            yield return new WaitForSecondsRealtime(testDurationSec);
+        }
         Stop();
         Debug.Log($"[AmbiguityHAP][Test] {label}: 終了");
     }

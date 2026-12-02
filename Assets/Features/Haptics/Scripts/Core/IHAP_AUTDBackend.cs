@@ -70,11 +70,13 @@ namespace Features.Haptics.Core
         /// <param name="pascal">焦点の目標音圧（Pa）。0 以下は無音扱い（呼び出し側で SendNull を使うこと）</param>
         /// <param name="activeDeviceIds">出力に使う AUTD3Device.ID の一覧</param>
         /// <param name="connectedDevices">接続中のデバイス一覧（Geometry の並びと対応付ける）</param>
+        /// <param name="invertMask">診断用。マスクの true/false の意味が逆だった場合に、反転して試す</param>
         void SendGroupedSingleFocus(
             Vector3 position,
             float pascal,
             IReadOnlyList<int> activeDeviceIds,
-            IReadOnlyList<AUTD3Device> connectedDevices)
+            IReadOnlyList<AUTD3Device> connectedDevices,
+            bool invertMask = false)
         {
             UnityEngine.Debug.LogWarning($"[{BackendName}] SendGroupedSingleFocus is not supported by this backend.");
         }

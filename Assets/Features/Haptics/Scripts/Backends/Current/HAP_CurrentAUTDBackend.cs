@@ -115,7 +115,8 @@ namespace Features.Haptics.Backends.Current
             Vector3 position,
             float pascal,
             IReadOnlyList<int> activeDeviceIds,
-            IReadOnlyList<AUTD3Device> connectedDevices)
+            IReadOnlyList<AUTD3Device> connectedDevices,
+            bool invertMask = false)
         {
             // 送信中に呼び出し側のリストが書き換わっても安全なようにコピーしておく
             var ids = new List<int>(activeDeviceIds);
@@ -128,10 +129,10 @@ namespace Features.Haptics.Backends.Current
                     try
                     {
                         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                        using var built = _patternBuilder.BuildGroupedSingleFocus(geometry, soundSpeed, position, pascal, ids, devices);
+                        using var built = _patternBuilder.BuildGroupedSingleFocus(geometry, soundSpeed, position, pascal, ids, devices, invertMask);
                         await client.SendAsync(built.Command, token).ConfigureAwait(false);
                         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                        UnityEngine.Debug.Log($"[CurrentBackend] SendGroupedSingleFocus OK pascal={pascal:F0} pos={position:F3} ids=[{string.Join(",", ids)}] ({ms:F1} ms)");
+                        UnityEngine.Debug.Log($"[CurrentBackend] SendGroupedSingleFocus OK pascal={pascal:F0} pos={position:F3} ids=[{string.Join(",", ids)}] invertMask={invertMask} ({ms:F1} ms)");
                     }
                     catch (System.Exception ex)
                     {
