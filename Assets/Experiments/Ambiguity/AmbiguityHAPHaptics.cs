@@ -1,4 +1,7 @@
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// このプロジェクトの触覚系（HAP_AUTDHardwareController / IHAP_AUTDBackend、autd3-sdk 0.14.x）に
@@ -40,6 +43,9 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
     [SerializeField] private float testDurationSec = 2f;
     [Tooltip("全デバイステスト用の焦点座標。DebugFocus で感じられた座標を入れる")]
     [SerializeField] private Vector3 testWorldPosition = new Vector3(0.411f, 0.2098f, 0.27f);
+
+    [Tooltip("ON なら、数字キー 1〜4（テンキー可）でテスト A〜D を実行する。1=A 全8台・テスト座標 / 2=B 上グループ / 3=C 下グループ / 4=D 全8台・Upper Focus 位置。本番の実験中は OFF にする")]
+    [SerializeField] private bool enableTestKeys = true;
 
     [Tooltip("診断用。0 なら 1 回だけ送る。正の値なら、その間隔(ms)で同じ焦点を送り続ける（DebugFocus は約 25 ms ごとに送り続けている）")]
     [SerializeField] private float testResendIntervalMs = 0f;
@@ -108,6 +114,7 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
 
     private void OnDisable()
     {
+        _testRunning = false;
         Stop();
         if (_autoController != null && _autoControllerHandled) _autoController.enabled = _autoControllerWasEnabled;
         _autoControllerHandled = false;
@@ -159,6 +166,35 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
 
     // ------------------------------------------------------------------ 単体テスト
 
+    private bool _testRunning;
+
+    private void Update()
+    {
+        if (!enableTestKeys) return;
+        if (DigitPressed(1)) TestAllDevices();
+        else if (DigitPressed(2)) TestUpper();
+        else if (DigitPressed(3)) TestDown();
+        else if (DigitPressed(4)) TestAllAtUpperFocus();
+    }
+
+    private static bool DigitPressed(int n)
+    {
+#if ENABLE_INPUT_SYSTEM
+        var kb = Keyboard.current;
+        if (kb == null) return false;
+        switch (n)
+        {
+            case 1: return kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame;
+            case 2: return kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame;
+            case 3: return kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame;
+            case 4: return kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame;
+            default: return false;
+        }
+#else
+        return Input.GetKeyDown(KeyCode.Alpha1 + (n - 1)) || Input.GetKeyDown(KeyCode.Keypad1 + (n - 1));
+#endif
+    }
+
     [ContextMenu("Test A: 全8台・テスト座標・テスト音圧（DebugFocus と同条件）")]
     private void TestAllDevices()
     {
@@ -195,6 +231,8 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
     {
         var backend = hardware != null ? hardware.Backend : null;
         if (backend == null || !backend.IsConnected) { Debug.LogWarning("[AmbiguityHAP][Test] 未接続"); yield break; }
+        if (_testRunning) { Debug.Log($"[AmbiguityHAP][Test] {label}: 別のテストを実行中のため無視しました"); yield break; }
+        _testRunning = true;
         EnsureSetup();
         Debug.Log($"[AmbiguityHAP][Test] {label}: pos={pos.ToString("F3")} pascal={pascal:F0} ids=[{string.Join(",", ids)}] {testDurationSec:F1}s  変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz");
         backend.SendGroupedSingleFocus(pos, pascal, ids, hardware.ConnectedDevices, invertMask);
@@ -212,6 +250,7 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
             yield return new WaitForSecondsRealtime(testDurationSec);
         }
         Stop();
+        _testRunning = false;
         Debug.Log($"[AmbiguityHAP][Test] {label}: 終了");
     }
 
