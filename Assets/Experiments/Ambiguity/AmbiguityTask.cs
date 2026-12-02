@@ -17,6 +17,7 @@ using UnityEngine.InputSystem;
 public class AmbiguityTask : MonoBehaviour
 {
     private enum Phase { Setup, AlignWait, Measuring, Confirm, Running, Rest, Finished }
+    public enum RunMode { Experiment, DebugSweep }
 
     [Header("被験者・パターン（開始前UIでも変更可）")]
     [Tooltip("P1, P2, ... （本人は S0）。氏名は入れない")]
@@ -82,6 +83,22 @@ public class AmbiguityTask : MonoBehaviour
     [TextArea(2, 4)] public string expConfirm = "計測できました（手のひらの高さ: {0:F3} m）。\nEnter：実験を始める ／ Space：もう一度計測する";
     [Tooltip("{0} = 終了試行数, {1} = 全試行数")]
     [TextArea(2, 4)] public string expRest = "休憩です（{0}/{1}）。手の位置がずれていないか確認してください。\nEnter：続ける ／ Space：位置合わせをやり直す";
+
+    [Header("実行モード")]
+    [Tooltip("Experiment: 通常の実験。DebugSweep: 触覚が出ているかの動作確認。上→下→上→下…と交互に、最強から強度を下げながら提示する（回答・試行ログは記録しない。位置合わせは行う）")]
+    public RunMode runMode = RunMode.Experiment;
+    [Tooltip("DebugSweep の最初（最強）の強度")]
+    [Range(0, 255)] public int debugStartLevel = 250;
+    [Tooltip("DebugSweep で、側のペア（上・下）ごとに下げる強度の刻み")]
+    [Range(1, 50)] public int debugLevelStep = 10;
+    [Tooltip("DebugSweep で、提示と提示の間の待ち時間（秒）")]
+    public float debugIntervalSec = 2.5f;
+
+    [Header("刺激提示中の表示（被験者向け。SRD）")]
+    [Tooltip("触覚の提示時間（Haptic Duration Sec）の間、被験者向け表示に出す文言。空なら出さない。強度 0（無音）の試行でも出す（提示区間の目印のため）")]
+    [TextArea(1, 3)] public string stimulusText = "刺激提示中";
+    [Tooltip("提示が終わって、回答を待っている間の文言。空なら何も出さない")]
+    [TextArea(1, 3)] public string responseText = "";
 
     [Header("実験者向け表示（Game ビューは SRD に出るため、既定では出さない）")]
     [Tooltip("ON なら Play 後すぐに開始する（Inspector の被験者・パターン設定を使う）。OFF なら Setup 画面（IMGUI）から開始")]
@@ -239,6 +256,15 @@ public class AmbiguityTask : MonoBehaviour
     {
         if (_phase != Phase.Setup) return;
         participant = SanitizeLabel(participant);
+
+        if (runMode == RunMode.DebugSweep)
+        {
+            _timingRng = new System.Random();
+            Debug.Log("[Ambiguity] デバッグモード（上下交互・最強から強度を下げる）を開始します。回答と試行ログは記録しません。");
+            StartCoroutine(DebugMain());
+            return;
+        }
+
         _usedSeed = seed != 0 ? seed : AmbiguityTrialGenerator.DeriveSeed(participant, pattern);
         _trials = AmbiguityTrialGenerator.Generate(pattern, fixedValue, _usedSeed, visualDelayMinMs, visualDelayMaxMs);
 
@@ -276,6 +302,49 @@ public class AmbiguityTask : MonoBehaviour
         SetParticipantMessage("");
         _phase = Phase.Running;
         yield return RunAll();
+    }
+
+    /// <summary>
+    /// 動作確認用。上→下→上→下…と交互に、最強から強度を下げながら提示する。
+    /// 回答は取らず、試行ログも残さない（位置合わせの記録のみ）。強度は指令値 0〜255 をそのまま使う（パターンの固定値は使わない）。
+    /// </summary>
+    private IEnumerator DebugMain()
+    {
+        if (palmTracker != null) { yield return AlignRoutine(); SetVisual(false); }
+        SetParticipantMessage("");
+        _phase = Phase.Running;
+
+        var levels = new List<int>();
+        for (int l = Mathf.Clamp(debugStartLevel, 0, 255); l >= 0; l -= Mathf.Max(1, debugLevelStep)) levels.Add(l);
+        if (levels.Count == 0 || levels[levels.Count - 1] != 0) levels.Add(0);   // 最後は無音
+
+        var sides = new[] { AmbiguitySide.Upper, AmbiguitySide.Down };
+        int total = levels.Count * sides.Length, n = 0;
+        foreach (int level in levels)
+        {
+            foreach (var side in sides)
+            {
+                n++;
+                _expMsg = $"[デバッグ] {n}/{total}: {(side == AmbiguitySide.Upper ? "上（手のひら側）" : "下（手の甲側）")} 強度 {level}";
+                _showFixation = true;
+                yield return WaitSeconds(fixationSec);
+
+                _haptics.Present(side, level);
+                SetParticipantMessage(stimulusText);
+                yield return WaitSeconds(hapticDurationSec);
+
+                _haptics.Stop();
+                SetParticipantMessage("");
+                _showFixation = false;
+                yield return WaitSeconds(debugIntervalSec);
+            }
+        }
+
+        _phase = Phase.Finished;
+        _expMsg = "デバッグ終了";
+        SetParticipantMessage(finishText);
+        if (palmTracker != null) palmTracker.Unfreeze();
+        _haptics.Stop();
     }
 
     /// <summary>
@@ -407,6 +476,7 @@ public class AmbiguityTask : MonoBehaviour
         // 2. 触覚提示開始（t = 0）
         double t0 = Time.realtimeSinceStartupAsDouble;
         _haptics.Present(t.side, t.outputIntensity);
+        SetParticipantMessage(stimulusText);   // 刺激提示中（強度 0 でも、提示区間の目印として出す）
         bool hapticOn = true;
         bool visualOn = false;
         double visualOnAt = t.visualDelayMs / 1000.0;
@@ -424,7 +494,7 @@ public class AmbiguityTask : MonoBehaviour
 
             if (t.visual && !visualOn && now >= visualOnAt && now < visualOffAt) { SetVisual(true); visualOn = true; }
             if (visualOn && now >= visualOffAt) { SetVisual(false); visualOn = false; }
-            if (hapticOn && now >= hapticOff) { _haptics.Stop(); hapticOn = false; }
+            if (hapticOn && now >= hapticOff) { _haptics.Stop(); hapticOn = false; SetParticipantMessage(responseText); }
 
             if (TryReadResponse(out string r))
             {
@@ -439,6 +509,7 @@ public class AmbiguityTask : MonoBehaviour
 
         _haptics.Stop();   // 前の試行の出力を残さない
         SetVisual(false);
+        SetParticipantMessage("");
         WriteRow(t, response, rtMs);
 
         // 5. 試行間隔
