@@ -58,7 +58,10 @@ float3 GridBoundsMin;
 float3 GridCellSize;
 int3 GridResolution; // default (8,8,8)
 
-// FootPlane Mode
+// Diagnostic (Editor-only 120-frame sampling)
+RWStructuredBuffer<uint> DiagnosticBuffer; // [0]=inAABB, [1]=foundTri, [2]=minDist01mm, [3]=colliding
+int EnableDiagnostics;
+
 float4x4 WorldToTargetMatrix;
 float3 FootPlaneBoundsMin;
 float3 FootPlaneBoundsMax;
@@ -324,6 +327,11 @@ void CheckCollisionMesh (uint3 id : SV_DispatchThreadID)
         return;
     }
 
+    if (EnableDiagnostics != 0)
+    {
+        InterlockedAdd(DiagnosticBuffer[0], 1);
+    }
+
     float minDistSqr = 9999999.0;
     float3 bestClosestP = float3(0,0,0);
     float3 bestNormal = float3(0,0,0);
@@ -420,6 +428,20 @@ void CheckCollisionMesh (uint3 id : SV_DispatchThreadID)
 
     float calculatedDist = (minDistSqr < 9999999.0) ? sqrt(minDistSqr) : 0.0;
 
+    if (EnableDiagnostics != 0 && minDistSqr < 9999999.0)
+    {
+        InterlockedAdd(DiagnosticBuffer[1], 1);
+        uint dist025mm = (uint)min(calculatedDist * 4000.0, 4095.0);
+        if (id.x < 1048576u)
+        {
+            uint packed = (dist025mm << 20) | (id.x & 0xFFFFFu);
+            InterlockedMin(DiagnosticBuffer[2], packed);
+        }
+        res.distance = calculatedDist;
+        res.hitPoint = bestClosestP;
+        res.hitNormal = bestNormal;
+    }
+
     if (minDistSqr < 9999999.0)
     {
         // 表側接触: 法線に対して外側/手前（bestSignedDist >= 0）かつ surfaceDistance 閾値以内
@@ -438,6 +460,11 @@ void CheckCollisionMesh (uint3 id : SV_DispatchThreadID)
             res.hitPoint   = bestClosestP;
             res.hitNormal  = bestNormal;
         }
+    }
+
+    if (EnableDiagnostics != 0 && res.isColliding > 0)
+    {
+        InterlockedAdd(DiagnosticBuffer[3], 1);
     }
 
     ResultBuffer[id.x] = res;

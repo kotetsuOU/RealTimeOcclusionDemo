@@ -77,6 +77,7 @@ public class HCD_DistanceProcessor : IHCD_Processor
 
         private readonly HCD_MeshBaker _meshBaker = new HCD_MeshBaker();
         private readonly HCD_SpatialGridBuilder _gridBuilder = new HCD_SpatialGridBuilder();
+        private readonly Features.HapticsCollision.Debug.HCD_Diagnostics _diagnostics = new Features.HapticsCollision.Debug.HCD_Diagnostics();
 
         private const int STRIDE = 44;
 
@@ -242,29 +243,27 @@ public class HCD_DistanceProcessor : IHCD_Processor
             collisionComputeShader.SetInt("DistanceMode", (int)distanceMode);
             collisionComputeShader.SetVector("CameraPosition", cameraPos);
 
+            bool shouldLogDiag = _diagnostics.PrepareMeshDiagnostics(collisionComputeShader, _kernelMesh, _pipeline);
+
             int threadGroups = Mathf.CeilToInt(pointCount / 64.0f);
             collisionComputeShader.Dispatch(_kernelMesh, threadGroups, 1, 1);
 
-#if UNITY_EDITOR
-            if (Core.Logging.AppLogger.IsEnabled(_pipeline, HCD_Pipeline.TagDistanceProcessor) && Time.frameCount % 120 == 0)
-            {
-                Core.Logging.AppLogger.Log(_pipeline, HCD_Pipeline.TagDistanceProcessor,
-                    $"MeshFilter Mode Debug:\n" +
-                    $"  TargetTransform    : {_meshBaker.TargetTransform?.name} (pos={_meshBaker.TargetTransform?.position})\n" +
-                    $"  Registered Filters : {targetMeshFilters?.Length ?? 0}\n" +
-                    $"  Combined Instances  : {_meshBaker.ValidInstanceCount}\n" +
-                    $"  Vertices / Triangles: {_meshBaker.Vertices?.Length ?? 0} / {_meshBaker.TrianglesCount}\n" +
-                    $"  World Bounds        : min={bounds.min:F3} max={bounds.max:F3} size={bounds.size:F3}\n" +
-                    $"  Grid Cell Size      : {_gridBuilder.CellSize:F4}  (16x16x16 grid, 127 tris/cell max)\n" +
-                    $"  Total Padding       : {totalPadding:F4}m  (thresh={maxThresh:F4})");
-            }
-#endif
+            _diagnostics.LogMeshModeIfNeeded(
+                shouldLogDiag,
+                _pipeline,
+                _resultBuffer,
+                pointCount,
+                _meshBaker,
+                _gridBuilder,
+                targetMeshFilters?.Length ?? 0,
+                maxThresh);
         }
 
         public void Release()
         {
             _resultBuffer?.Release();
             _targetPositionsBuffer?.Release();
+            _diagnostics.Release();
             _meshBaker.Release();
             _gridBuilder.Release();
         }

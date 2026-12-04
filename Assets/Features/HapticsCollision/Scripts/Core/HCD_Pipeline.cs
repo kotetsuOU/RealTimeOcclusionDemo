@@ -56,6 +56,7 @@ public class HCD_Pipeline : MonoBehaviour, IAppLoggable
 
     private readonly HCD_ReadbackHandler _readbackHandler = new HCD_ReadbackHandler();
     private readonly HCD_ClusterDecoder _clusterDecoder = new HCD_ClusterDecoder();
+    private readonly Features.HapticsCollision.Debug.HCD_Diagnostics _diagnostics = new Features.HapticsCollision.Debug.HCD_Diagnostics();
 
     public ComputeBuffer GetSharedBuffer(string name)
     {
@@ -115,18 +116,20 @@ public class HCD_Pipeline : MonoBehaviour, IAppLoggable
         var precisionBuffer = GetSharedBuffer(HCD_SpatialClusteringProcessor.PrecisionBufferName);
         _readbackHandler.RequestAsyncReadback(clusterBuffer, precisionBuffer, clusteringProcessor.precisionMode);
 
-        if (_readbackHandler.ProcessQueue(_clusterDecoder, this))
+        bool readbackReady = _readbackHandler.ProcessQueue(_clusterDecoder, this);
+        if (readbackReady)
         {
             GetActiveClusterInfos(out var centroids, out var normals, out var counts, out var precisions, out var rawPositions, out var meshPositions, out var minDistances);
             clusterTracker.Update(centroids, normals, counts, precisions, rawPositions, meshPositions, minDistances, this);
 
-#if UNITY_EDITOR
-            if (AppLogger.IsEnabled(this, TagPipeline) && Time.frameCount % 120 == 0)
-            {
-                AppLogger.Log(this, TagPipeline, $"Mode: {clusteringProcessor.aggregationMode} ({clusteringProcessor.positionSource}) | " +
-                          $"Active Clusters: {centroids.Count} | Tracked: {clusterTracker.TrackedClusters.Count}");
-            }
-#endif
+            _diagnostics.LogPipelineSummaryIfNeeded(
+                this,
+                clusteringProcessor.aggregationMode,
+                clusteringProcessor.positionSource,
+                centroids,
+                counts,
+                pointsCount,
+                clusterTracker.TrackedClusters.Count);
         }
     }
 
