@@ -1,6 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Features.Haptics.Processors;
-using Features.HapticsCollision.Core;
 
 #nullable enable
 
@@ -20,9 +20,39 @@ namespace Features.Haptics.Debug
         {
             if (controller == null || !ShouldDrawGizmos(controller)) return;
 
+            IReadOnlyList<TrackedCluster>? clusters =
+                (controller.onlyTargetHandContact || controller.drawAliveClusterGizmos)
+                    ? HAP_TargetContactEvaluator.GetTrackedClusters(controller)
+                    : null;
+
+            if (controller.drawAliveClusterGizmos && clusters != null)
+            {
+                DrawAliveClusterGizmos(clusters);
+            }
+
             foreach (var info in controller.TargetInfos)
             {
-                DrawTargetGizmo(controller, info);
+                DrawTargetGizmo(controller, info, clusters);
+            }
+        }
+
+        private static void DrawAliveClusterGizmos(IReadOnlyList<TrackedCluster> clusters)
+        {
+            for (int i = 0; i < clusters.Count; i++)
+            {
+                var c = clusters[i];
+                if (!c.IsAlive) continue;
+
+                Gizmos.color = new Color(0f, 0.9f, 1f, 0.9f);
+                Gizmos.DrawWireSphere(c.Centroid, 0.008f);
+                Gizmos.DrawSphere(c.Centroid, 0.003f);
+
+                if ((c.RawPointPosition - c.Centroid).sqrMagnitude > 1e-6f)
+                {
+                    Gizmos.color = new Color(1f, 0.2f, 1f, 0.75f);
+                    Gizmos.DrawWireSphere(c.RawPointPosition, 0.005f);
+                    Gizmos.DrawLine(c.Centroid, c.RawPointPosition);
+                }
             }
         }
 
@@ -48,64 +78,41 @@ namespace Features.Haptics.Debug
             return true;
         }
 
-        private static void DrawTargetGizmo(HAP_BaseObjectHapticsController controller, HapticsTargetInfo info)
+        private static void DrawTargetGizmo(
+            HAP_BaseObjectHapticsController controller,
+            HapticsTargetInfo info,
+            IReadOnlyList<TrackedCluster>? clusters)
         {
             if (info.Transform == null) return;
 
             Vector3 pos = info.Transform.position + info.Offset;
             bool isEnabled = info.IsEnabled;
             float threshold = info.HandContactThreshold > 0f ? info.HandContactThreshold : controller.handContactThreshold;
-            bool active = controller.IsTargetActive(info);
-            bool isGrounded = true;
-
             Transform? effectiveRoot = controller.GetEffectiveRootTransform(info.Transform);
 
-            if (info.ShouldApplyAirborneCheck && controller.disableWhenInAir && effectiveRoot != null)
+            bool isGrounded = HAP_TargetContactEvaluator.IsGrounded(
+                controller, info.Transform, pos, info.ShouldApplyAirborneCheck);
+
+            bool hasClosestCluster = false;
+            Vector3 closestPoint = Vector3.zero;
+            float closestDist = float.MaxValue;
+            if (controller.onlyTargetHandContact && clusters != null)
             {
-                float relHeight = pos.y - effectiveRoot.position.y;
-                if (relHeight > controller.airborneHeightThreshold)
-                {
-                    isGrounded = false;
-                    active = false;
-                }
+                hasClosestCluster = HAP_TargetContactEvaluator.TryGetClosestClusterContact(
+                    clusters, pos, out closestPoint, out closestDist);
             }
 
-            if (controller.onlyTargetHandContact)
-            {
-                bool hasContact = false;
-                HCD_Pipeline? pipeline = (controller.autdController != null) ? controller.autdController.hcdPipeline : null;
-                if (pipeline == null) pipeline = Object.FindAnyObjectByType<HCD_Pipeline>();
-
-                if (pipeline != null)
-                {
-                    var clusters = pipeline.GetTrackedClusters();
-                    if (clusters != null)
-                    {
-                        foreach (var c in clusters)
-                        {
-                            if (c.IsAlive && Vector3.Distance(c.Centroid, pos) <= threshold)
-                            {
-                                hasContact = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (!hasContact)
-                {
-                    active = false;
-                }
-            }
+            bool hasHandContact = !controller.onlyTargetHandContact || (hasClosestCluster && closestDist <= threshold);
+            bool active = isEnabled && isGrounded && hasHandContact;
 
             Color baseColor = isEnabled ? controller.activeColor : controller.inactiveColor;
 
-            // 1. 接地判定（高さ判定）の可視化線を描画 (足のみ適用)
+            // 1. 接地判定（高さ判定）の可視化線を描画 (足など空中判定対象パーツのみ適用)
             if (info.ShouldApplyAirborneCheck && controller.disableWhenInAir && effectiveRoot != null)
             {
                 Vector3 groundPt = new Vector3(pos.x, effectiveRoot.position.y, pos.z);
                 Vector3 threshPt = new Vector3(pos.x, effectiveRoot.position.y + controller.airborneHeightThreshold, pos.z);
 
-                // 許容高さしきい値を示す小さな十字を描画
                 Gizmos.color = baseColor;
                 Gizmos.DrawLine(threshPt - Vector3.left * 0.01f, threshPt + Vector3.left * 0.01f);
                 Gizmos.DrawLine(threshPt - Vector3.forward * 0.01f, threshPt + Vector3.forward * 0.01f);
@@ -128,28 +135,29 @@ namespace Features.Haptics.Debug
             // 2. 手の接触判定の可視化
             if (controller.onlyTargetHandContact)
             {
-                // 接触判定の許容球（接触中: 緑、未接触: 黄色ワイヤー球）を描画
-                Gizmos.color = active ? new Color(0f, 1f, 0f, 0.4f) : new Color(1f, 0.9f, 0f, 0.35f);
+                if (!isEnabled)
+                {
+                    Gizmos.color = new Color(controller.inactiveColor.r, controller.inactiveColor.g, controller.inactiveColor.b, 0.2f);
+                }
+                else
+                {
+                    Gizmos.color = active ? new Color(0f, 1f, 0f, 0.45f) : new Color(1f, 0.9f, 0f, 0.35f);
+                }
                 Gizmos.DrawWireSphere(pos, threshold);
 
-                HCD_Pipeline? pipeline = (controller.autdController != null) ? controller.autdController.hcdPipeline : null;
-                if (pipeline == null) pipeline = Object.FindAnyObjectByType<HCD_Pipeline>();
-
-                if (pipeline != null)
+                if (isEnabled && hasClosestCluster)
                 {
-                    var clusters = pipeline.GetTrackedClusters();
-                    if (clusters != null)
+                    if (closestDist <= threshold)
                     {
-                        foreach (var c in clusters)
-                        {
-                            if (c.IsAlive && Vector3.Distance(c.Centroid, pos) <= threshold)
-                            {
-                                Gizmos.color = controller.activeColor;
-                                Gizmos.DrawLine(pos, c.Centroid);
-                                Gizmos.DrawWireSphere(c.Centroid, 0.015f);
-                                break;
-                            }
-                        }
+                        Gizmos.color = controller.activeColor;
+                        Gizmos.DrawLine(pos, closestPoint);
+                        Gizmos.DrawWireSphere(closestPoint, 0.008f);
+                    }
+                    else if (closestDist <= Mathf.Max(threshold * 4f, 0.15f))
+                    {
+                        Gizmos.color = new Color(1f, 0.55f, 0f, 0.45f);
+                        Gizmos.DrawLine(pos, closestPoint);
+                        Gizmos.DrawWireSphere(closestPoint, 0.006f);
                     }
                 }
             }

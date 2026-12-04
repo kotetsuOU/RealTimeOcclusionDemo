@@ -54,7 +54,7 @@ public class HAP_HapticsIllusionFoxFootController : HAP_FoxFootHapticsController
     [Tooltip("接点側焦点の位置オフセット (ローカルベクトル)。")]
     public Vector3 contactOffset = Vector3.zero;
 
-    [Tooltip("反対側（裏側）焦点の位置オフセット。\n footTargetTouchDirection (デフォルト down) の逆方向(上方向)への押し込み距離や、裏側回り込み検証位置の調整に使用します。")]
+    [Tooltip("反対側（裏側）焦点の位置オフセット。\nfootTargetTouchDirection (デフォルト Vector3.up) に対する裏側への押し込み距離や、裏側回り込み検証位置の調整に使用します。")]
     public Vector3 oppositeOffset = new Vector3(0f, 0.03f, 0f);
 
     [Header("STM Settings (Illusion Focus)")]

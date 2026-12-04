@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Features.HapticsCollision.Core;
 
@@ -21,46 +22,9 @@ namespace Features.Haptics.Processors
             if (controller == null || info.Transform == null) return false;
             if (!info.IsEnabled) return false;
 
-            // 1. 接地判定（空中判定。足などの空中判定対象パーツのみ適用）
-            if (info.ShouldApplyAirborneCheck && controller.disableWhenInAir)
-            {
-                Transform? effectiveRoot = GetEffectiveRootTransform(controller, info.Transform);
-                if (effectiveRoot != null)
-                {
-                    Vector3 pos = info.Transform.position + info.Offset;
-                    float relHeight = pos.y - effectiveRoot.position.y;
-                    if (relHeight > controller.airborneHeightThreshold) return false;
-                }
-            }
-
-            // 2. 手との近接接触判定（個別しきい値が設定されていればそれを優先、なければ共通しきい値を使用）
-            if (controller.onlyTargetHandContact)
-            {
-                float threshold = info.HandContactThreshold > 0f ? info.HandContactThreshold : controller.handContactThreshold;
-                bool hasContact = false;
-                HCD_Pipeline? pipeline = (controller.autdController != null) ? controller.autdController.hcdPipeline : null;
-                if (pipeline == null) pipeline = HCD_Pipeline.Instance ?? Object.FindAnyObjectByType<HCD_Pipeline>();
-
-                if (pipeline != null)
-                {
-                    var clusters = pipeline.GetTrackedClusters();
-                    if (clusters != null)
-                    {
-                        Vector3 pos = info.Transform.position + info.Offset;
-                        foreach (var c in clusters)
-                        {
-                            if (c.IsAlive && Vector3.Distance(c.Centroid, pos) <= threshold)
-                            {
-                                hasContact = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (!hasContact) return false;
-            }
-
-            return true;
+            Vector3 pos = info.Transform.position + info.Offset;
+            float threshold = info.HandContactThreshold > 0f ? info.HandContactThreshold : controller.handContactThreshold;
+            return EvaluatePositionActive(controller, info.Transform, pos, info.ShouldApplyAirborneCheck, threshold);
         }
 
         /// <summary>
@@ -77,45 +41,156 @@ namespace Features.Haptics.Processors
             if (controller == null || targetTransform == null) return false;
             if (!isEnabled) return false;
 
-            // 1. 接地判定（空中判定。足などの非Tailパーツまたは明示的に空中判定が有効なパーツのみ適用）
             bool shouldCheckAirborne = applyAirborneCheck ?? !isTail;
-            if (shouldCheckAirborne && controller.disableWhenInAir)
+            float threshold = customContactThreshold > 0f ? customContactThreshold : controller.handContactThreshold;
+            return EvaluatePositionActive(controller, targetTransform, targetTransform.position, shouldCheckAirborne, threshold);
+        }
+
+        /// <summary>
+        /// 指定されたターゲットが接地しているか（または空中判定の対象外か）を判定します。
+        /// </summary>
+        public static bool IsGrounded(
+            HAP_BaseObjectHapticsController controller,
+            Transform? targetTransform,
+            Vector3 worldPos,
+            bool shouldCheckAirborne)
+        {
+            if (controller == null || !shouldCheckAirborne || !controller.disableWhenInAir) return true;
+
+            Transform? effectiveRoot = GetEffectiveRootTransform(controller, targetTransform);
+            if (effectiveRoot == null) return true;
+
+            float relHeight = worldPos.y - effectiveRoot.position.y;
+            return relHeight <= controller.airborneHeightThreshold;
+        }
+
+        /// <summary>
+        /// コントローラーに紐づく HCD_Pipeline から追跡中クラスタ一覧を取得します。
+        /// </summary>
+        public static IReadOnlyList<TrackedCluster>? GetTrackedClusters(HAP_BaseObjectHapticsController controller)
+        {
+            if (controller == null) return null;
+            HCD_Pipeline? pipeline = ResolvePipeline(controller);
+            return pipeline != null ? pipeline.GetTrackedClusters() : null;
+        }
+
+        /// <summary>
+        /// HCD_Pipeline で追跡中のクラスタ群から、指定座標に最も近い接触代表点と距離を取得します。
+        /// 重心 (Centroid) だけでなく RawPointPosition / MeshSurfacePosition / Precision サンプル点 (rp00..rp15) も評価します。
+        /// </summary>
+        public static bool TryGetClosestClusterContact(
+            HAP_BaseObjectHapticsController controller,
+            Vector3 targetPos,
+            out Vector3 closestPoint,
+            out float closestDistance)
+        {
+            var clusters = GetTrackedClusters(controller);
+            return TryGetClosestClusterContact(clusters, targetPos, out closestPoint, out closestDistance);
+        }
+
+        /// <summary>
+        /// クラスタリストから、指定座標に最も近い接触代表点と距離を取得します。
+        /// </summary>
+        public static bool TryGetClosestClusterContact(
+            IReadOnlyList<TrackedCluster>? clusters,
+            Vector3 targetPos,
+            out Vector3 closestPoint,
+            out float closestDistance)
+        {
+            closestPoint = Vector3.zero;
+            closestDistance = float.MaxValue;
+            if (clusters == null || clusters.Count == 0) return false;
+
+            float bestSqrDist = float.MaxValue;
+            bool found = false;
+
+            for (int i = 0; i < clusters.Count; i++)
             {
-                Transform? effectiveRoot = GetEffectiveRootTransform(controller, targetTransform);
-                if (effectiveRoot != null)
-                {
-                    float relHeight = targetTransform.position.y - effectiveRoot.position.y;
-                    if (relHeight > controller.airborneHeightThreshold) return false;
-                }
+                var c = clusters[i];
+                if (!c.IsAlive) continue;
+
+                UpdateClosestCandidate(c.Centroid, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: true);
+                UpdateClosestCandidate(c.RawPointPosition, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(c.MeshSurfacePosition, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+
+                var p = c.Precision;
+                UpdateClosestCandidate(p.rp00, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp01, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp02, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp03, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp04, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp05, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp06, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp07, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp08, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp09, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp10, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp11, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp12, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp13, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp14, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                UpdateClosestCandidate(p.rp15, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
             }
 
-            // 2. 手との近接接触判定（個別しきい値指定があれば優先）
+            if (found)
+            {
+                closestDistance = Mathf.Sqrt(bestSqrDist);
+            }
+
+            return found;
+        }
+
+        private static bool EvaluatePositionActive(
+            HAP_BaseObjectHapticsController controller,
+            Transform targetTransform,
+            Vector3 pos,
+            bool shouldCheckAirborne,
+            float threshold)
+        {
+            if (!IsGrounded(controller, targetTransform, pos, shouldCheckAirborne))
+            {
+                return false;
+            }
+
             if (controller.onlyTargetHandContact)
             {
-                float threshold = customContactThreshold > 0f ? customContactThreshold : controller.handContactThreshold;
-                bool hasContact = false;
-                HCD_Pipeline? pipeline = (controller.autdController != null) ? controller.autdController.hcdPipeline : null;
-                if (pipeline == null) pipeline = HCD_Pipeline.Instance ?? Object.FindAnyObjectByType<HCD_Pipeline>();
-
-                if (pipeline != null)
+                if (!TryGetClosestClusterContact(controller, pos, out _, out float closestDistance) ||
+                    closestDistance > threshold)
                 {
-                    var clusters = pipeline.GetTrackedClusters();
-                    if (clusters != null)
-                    {
-                        foreach (var c in clusters)
-                        {
-                            if (c.IsAlive && Vector3.Distance(c.Centroid, targetTransform.position) <= threshold)
-                            {
-                                hasContact = true;
-                                break;
-                            }
-                        }
-                    }
+                    return false;
                 }
-                if (!hasContact) return false;
             }
 
             return true;
+        }
+
+        private static HCD_Pipeline? ResolvePipeline(HAP_BaseObjectHapticsController controller)
+        {
+            HCD_Pipeline? pipeline = (controller.autdController != null) ? controller.autdController.hcdPipeline : null;
+            if (pipeline == null)
+            {
+                pipeline = HCD_Pipeline.Instance ?? Object.FindAnyObjectByType<HCD_Pipeline>();
+            }
+            return pipeline;
+        }
+
+        private static void UpdateClosestCandidate(
+            Vector3 candidate,
+            Vector3 targetPos,
+            ref Vector3 bestPoint,
+            ref float bestSqrDist,
+            ref bool found,
+            bool allowZero)
+        {
+            if (!allowZero && candidate.sqrMagnitude < 1e-8f) return;
+
+            float sqrDist = (candidate - targetPos).sqrMagnitude;
+            if (sqrDist < bestSqrDist)
+            {
+                bestSqrDist = sqrDist;
+                bestPoint = candidate;
+                found = true;
+            }
         }
 
         /// <summary>

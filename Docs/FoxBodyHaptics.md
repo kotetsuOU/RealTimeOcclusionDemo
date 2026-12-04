@@ -120,8 +120,8 @@ Inspector 上部にある **「🦴 ボーン階層を自動検出 (Auto Detect)
 | | `handContactThreshold` | `float` | `0.10f` | 手との接触と判定する共通距離閾値（m）※推奨 `0.045m` |
 | | `useIndividualContactThresholds` | `bool` | `false` | 部位ごとの個別接触距離閾値を有効化するフラグ |
 | | `headContactThreshold` 等 (8部位) | `float` | `-1.0f` | 部位別の接触距離閾値（m）。`<= 0` 時は共通閾値を自動適用 |
-| **Touch Directions** | `headTargetTouchDirection` | `Vector3` | `(0, -1, 0)` | 頭・耳が触れる向き（最適デバイス判定基準） |
-| | `footTargetTouchDirection` | `Vector3` | `(0, -1, 0)` | 足・尻尾が触れる向き（最適デバイス判定基準） |
+| **Touch Directions** | `headTargetTouchDirection` | `Vector3` | `(0, 1, 0)` | 頭・耳が照射を受ける法線向き（最適デバイス判定基準） |
+| | `footTargetTouchDirection` | `Vector3` | `(0, 1, 0)` | 足・尻尾が照射を受ける法線向き（最適デバイス判定基準） |
 | **Custom Mode** | `stmMode` | `HapticsSTMMode` | `FociSTM` | `FociSTM` (単焦点・ハードウェア) / `GainSTM` (多焦点) |
 | | `trackMode` | `HapticsTrackMode` | `Sequential` | `Simultaneous` (同時多焦点) / `Sequential` (順次切り替え) |
 | | `sequentialSTMFrequency` | `float` | `150f` | シーケンシャル切り替え周波数（Hz） |

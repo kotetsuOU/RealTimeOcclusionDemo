@@ -73,8 +73,8 @@ public abstract class HAP_BaseObjectHapticsController : MonoBehaviour
     public float handContactThreshold = 0.1f;
 
     [FormerlySerializedAs("footTargetNormal")]
-    [Tooltip("バーチャルオブジェクト（足・尻尾）が接触対象（地面や手）へ触れる/押し当てる向き（デフォルト: Vector3.down）。\n最適デバイス判定（方向グルーピング）の基準として使用されます。")]
-    public Vector3 footTargetTouchDirection = Vector3.down;
+    [Tooltip("ターゲット部位（足・尻尾）が超音波照射を受ける表面の法線向き（デフォルト: Vector3.up）。\n最適デバイス判定（方向グルーピング）では、この逆ベクトル (-TouchDirection) と AUTD 照射向きの角度が比較されます。")]
+    public Vector3 footTargetTouchDirection = Vector3.up;
 
     [Header("Custom Mode Settings")]
     [Tooltip("STMの種類を選択。FociSTM(ハードウェア計算・単焦点)、GainSTM(CPU計算・GSPAT等の複数焦点に対応)")]
@@ -93,6 +93,8 @@ public abstract class HAP_BaseObjectHapticsController : MonoBehaviour
     public Color activeColor = Color.green;
     [Tooltip("照射対象から外れている（非アクティブまたは非接地）ターゲットのGizmo色。")]
     public Color inactiveColor = Color.red;
+    [Tooltip("有効時、接触判定で参照している HCD の Alive クラスタ座標を Scene ビューに軽量描画します。")]
+    public bool drawAliveClusterGizmos = false;
 
     /// <summary>
     /// 実験条件クラスによる刺激提示の一時抑制フラグ。

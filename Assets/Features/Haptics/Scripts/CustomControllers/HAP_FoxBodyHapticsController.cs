@@ -64,8 +64,8 @@ public class HAP_FoxBodyHapticsController : HAP_BaseObjectHapticsController
 
     [Header("Target Touch Directions (照射・接触向き)")]
     [FormerlySerializedAs("headTargetNormal")]
-    [Tooltip("バーチャルオブジェクト（頭部・耳）が接触対象へ触れる/押し当てる向き（デフォルト: Vector3.down）。")]
-    public Vector3 headTargetTouchDirection = Vector3.down;
+    [Tooltip("ターゲット部位（頭部・耳）が超音波照射を受ける表面の法線向き（デフォルト: Vector3.up）。\n最適デバイス判定（方向グルーピング）では、この逆ベクトル (-TouchDirection) と AUTD 照射向きの角度が比較されます。")]
+    public Vector3 headTargetTouchDirection = Vector3.up;
 
     /// <summary>
     /// 部位ごとの有効な接触判定しきい値を返します。個別設定が無効または未設定(&lt;=0)の場合は共通値を返します。

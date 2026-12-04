@@ -37,6 +37,7 @@ public class HAP_FoxFootHapticsControllerEditor : Editor
     private SerializedProperty drawGizmosProp;
     private SerializedProperty activeColorProp;
     private SerializedProperty inactiveColorProp;
+    private SerializedProperty drawAliveClusterGizmosProp;
 
     private void OnEnable()
     {
@@ -69,6 +70,7 @@ public class HAP_FoxFootHapticsControllerEditor : Editor
         drawGizmosProp = serializedObject.FindProperty("drawGizmos");
         activeColorProp = serializedObject.FindProperty("activeColor");
         inactiveColorProp = serializedObject.FindProperty("inactiveColor");
+        drawAliveClusterGizmosProp = serializedObject.FindProperty("drawAliveClusterGizmos");
     }
 
     public override void OnInspectorGUI()
@@ -163,6 +165,7 @@ public class HAP_FoxFootHapticsControllerEditor : Editor
             EditorGUI.indentLevel++;
             EditorGUILayout.PropertyField(activeColorProp);
             EditorGUILayout.PropertyField(inactiveColorProp);
+            EditorGUILayout.PropertyField(drawAliveClusterGizmosProp, new GUIContent("Draw Alive Clusters"));
             EditorGUI.indentLevel--;
         }
 
