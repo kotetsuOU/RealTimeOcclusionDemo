@@ -49,6 +49,8 @@ namespace Features.Haptics.Backends.Current
             IReadOnlyList<HAP_FociGenerator.ClusterFociData> clusterData,
             IReadOnlyList<AUTD3Device> connectedDevices,
             HoloAlgorithm holoAlgorithm,
+            bool enableDirectionalGrouping,
+            float directionalAngleThreshold,
             float focusIntensityPascal,
             bool synchronousSend,
             HAP_AUTDPerformanceProfiler? profiler,
@@ -61,11 +63,11 @@ namespace Features.Haptics.Backends.Current
 
             if (synchronousSend)
             {
-                SendFociSynchronous(client, geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
+                SendFociSynchronous(client, geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, enableDirectionalGrouping, directionalAngleThreshold, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
             }
             else
             {
-                SendFociAsynchronous(client, geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
+                SendFociAsynchronous(client, geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, enableDirectionalGrouping, directionalAngleThreshold, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
             }
         }
 
@@ -76,13 +78,15 @@ namespace Features.Haptics.Backends.Current
             IReadOnlyList<HAP_FociGenerator.ClusterFociData> clusterData,
             IReadOnlyList<AUTD3Device> connectedDevices,
             HoloAlgorithm holoAlgorithm,
+            bool enableDirectionalGrouping,
+            float directionalAngleThreshold,
             float focusIntensityPascal,
             HAP_AUTDPerformanceProfiler? profiler,
             HAP_AUTDDebugDisabler? debugDisabler,
             uint gspatRepeat)
         {
             HAP_CurrentPatternBuilder.BuiltCommand built = BuildPatternsProfiled(
-                geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
+                geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, enableDirectionalGrouping, directionalAngleThreshold, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
 
             profiler?.BeginSend();
             long sendStart = Stopwatch.GetTimestamp();
@@ -131,6 +135,8 @@ namespace Features.Haptics.Backends.Current
             IReadOnlyList<HAP_FociGenerator.ClusterFociData> clusterData,
             IReadOnlyList<AUTD3Device> connectedDevices,
             HoloAlgorithm holoAlgorithm,
+            bool enableDirectionalGrouping,
+            float directionalAngleThreshold,
             float focusIntensityPascal,
             HAP_AUTDPerformanceProfiler? profiler,
             HAP_AUTDDebugDisabler? debugDisabler,
@@ -153,7 +159,7 @@ namespace Features.Haptics.Backends.Current
             try
             {
                 built = BuildPatternsProfiled(
-                    geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
+                    geometry, soundSpeed, clusterData, connectedDevices, holoAlgorithm, enableDirectionalGrouping, directionalAngleThreshold, focusIntensityPascal, profiler, debugDisabler, gspatRepeat);
 
                 var capturedBuilt = built;
                 profiler?.BeginSend();
@@ -208,6 +214,8 @@ namespace Features.Haptics.Backends.Current
             IReadOnlyList<HAP_FociGenerator.ClusterFociData> clusterData,
             IReadOnlyList<AUTD3Device> connectedDevices,
             HoloAlgorithm holoAlgorithm,
+            bool enableDirectionalGrouping,
+            float directionalAngleThreshold,
             float focusIntensityPascal,
             HAP_AUTDPerformanceProfiler? profiler,
             HAP_AUTDDebugDisabler? debugDisabler,
@@ -222,6 +230,8 @@ namespace Features.Haptics.Backends.Current
                     clusterData,
                     connectedDevices,
                     holoAlgorithm,
+                    enableDirectionalGrouping,
+                    directionalAngleThreshold,
                     focusIntensityPascal,
                     debugDisabler,
                     gspatRepeat);

@@ -37,16 +37,32 @@ namespace Features.Haptics.Backends.Legacy
             var devList = connectedDevices.ToList();
             var clusterList = clusterData.ToList();
 
+            if (devList.Count == 0)
+                return new Null();
+
+            bool hasExplicit = clusterList.Any(c => c.AssignedDeviceIndex >= 0 || (c.AssignedDeviceIndices != null && c.AssignedDeviceIndices.Count > 0));
             if (devList.Count == 1)
             {
                 if (debugDisabler != null && debugDisabler.IsDisabled(devList[0].ID))
                     return new Null();
 
-                return GenerateDatagram(clusterList, holoAlgorithm, focusIntensityPascal);
+                if (!hasExplicit && !enableDirectionalGrouping)
+                    return GenerateDatagram(clusterList, holoAlgorithm, focusIntensityPascal);
+
+                var singleAssignments = HAP_DeviceGrouping.CalculateAssignments(
+                    clusterList,
+                    devList,
+                    enableDirectionalGrouping,
+                    directionalAngleThreshold,
+                    debugDisabler);
+
+                if (singleAssignments.TryGetValue(devList[0].ID, out var singleAssigned) && singleAssigned.Count > 0)
+                    return GenerateDatagram(singleAssigned, holoAlgorithm, focusIntensityPascal);
+
+                return new Null();
             }
 
-            bool hasExplicit = clusterList.Any(c => c.AssignedDeviceIndex >= 0 || (c.AssignedDeviceIndices != null && c.AssignedDeviceIndices.Count > 0));
-            if (!hasExplicit && (!enableDirectionalGrouping || devList.Count == 0))
+            if (!hasExplicit && !enableDirectionalGrouping)
             {
                 if (debugDisabler != null && devList.Any(d => debugDisabler.IsDisabled(d.ID)))
                 {

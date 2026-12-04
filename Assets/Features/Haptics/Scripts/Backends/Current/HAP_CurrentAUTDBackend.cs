@@ -107,6 +107,8 @@ namespace Features.Haptics.Backends.Current
                 clusterData,
                 connectedDevices,
                 holoAlgorithm,
+                enableDirectionalGrouping,
+                directionalAngleThreshold,
                 focusIntensityPascal,
                 synchronousSend,
                 profiler,

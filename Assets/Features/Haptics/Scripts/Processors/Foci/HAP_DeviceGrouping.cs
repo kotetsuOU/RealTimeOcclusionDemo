@@ -57,31 +57,7 @@ namespace Features.Haptics.Processors
                     {
                         if (enableDirectionalGrouping)
                         {
-                            bool assigned = false;
-                            float groupMinAngle = float.MaxValue;
-                            AUTD3Device? bestDev = null;
-
-                            foreach (var dev in candidateDevs)
-                            {
-                                Vector3 devForward = Features.Haptics.Hardware.HAP_DeviceOrientationHelper.GetAdjustedForward(dev);
-                                float angle = Vector3.Angle(devForward, -cData.Cluster.Normal);
-                                if (angle < groupMinAngle)
-                                {
-                                    groupMinAngle = angle;
-                                    bestDev = dev;
-                                }
-
-                                if (angle <= directionalAngleThreshold)
-                                {
-                                    deviceAssignments[dev.ID].Add(cData);
-                                    assigned = true;
-                                }
-                            }
-
-                            if (!assigned && bestDev != null)
-                            {
-                                deviceAssignments[bestDev.ID].Add(cData);
-                            }
+                            AssignDevicesByDirection(candidateDevs, cData, directionalAngleThreshold, deviceAssignments, debugDisabler);
                         }
                         else
                         {
@@ -94,37 +70,46 @@ namespace Features.Haptics.Processors
                     continue;
                 }
 
-                // 明示的指定がない場合: Directional Grouping に基づき割り当て
-                bool isAssigned = false;
-                float minAngle = float.MaxValue;
-                AUTD3Device? bestDevice = null;
-
-                foreach (var dev in connectedDevices)
+                // 明示的指定がない場合: Directional Grouping に基づき閾値以内のデバイスのみへ割り当て
+                if (enableDirectionalGrouping)
                 {
-                    if (debugDisabler != null && debugDisabler.IsDisabled(dev.ID)) continue;
-
-                    Vector3 devForward = Features.Haptics.Hardware.HAP_DeviceOrientationHelper.GetAdjustedForward(dev);
-                    float angle = Vector3.Angle(devForward, -cData.Cluster.Normal);
-                    if (angle < minAngle)
-                    {
-                        minAngle = angle;
-                        bestDevice = dev;
-                    }
-
-                    if (angle <= directionalAngleThreshold)
-                    {
-                        deviceAssignments[dev.ID].Add(cData);
-                        isAssigned = true;
-                    }
+                    AssignDevicesByDirection(connectedDevices, cData, directionalAngleThreshold, deviceAssignments, debugDisabler);
                 }
-
-                if (!isAssigned && bestDevice != null)
+                else
                 {
-                    deviceAssignments[bestDevice.ID].Add(cData);
+                    foreach (var dev in connectedDevices)
+                    {
+                        if (debugDisabler != null && debugDisabler.IsDisabled(dev.ID)) continue;
+                        deviceAssignments[dev.ID].Add(cData);
+                    }
                 }
             }
 
             return deviceAssignments;
+        }
+
+        /// <summary>
+        /// 許容角度閾値 (<paramref name="directionalAngleThreshold"/>) 以内のデバイスのみへクラスタを割り当てます。
+        /// すべてのデバイスが閾値を超える場合は、どのデバイスにも割り当てません（出力しない）。
+        /// </summary>
+        private static void AssignDevicesByDirection(
+            IReadOnlyList<AUTD3Device> devices,
+            HAP_FociGenerator.ClusterFociData cData,
+            float directionalAngleThreshold,
+            Dictionary<int, List<HAP_FociGenerator.ClusterFociData>> deviceAssignments,
+            HAP_AUTDDebugDisabler? debugDisabler)
+        {
+            foreach (var dev in devices)
+            {
+                if (debugDisabler != null && debugDisabler.IsDisabled(dev.ID)) continue;
+
+                Vector3 devForward = Features.Haptics.Hardware.HAP_DeviceOrientationHelper.GetAdjustedForward(dev);
+                float angle = Vector3.Angle(devForward, -cData.Cluster.Normal);
+                if (angle <= directionalAngleThreshold)
+                {
+                    deviceAssignments[dev.ID].Add(cData);
+                }
+            }
         }
     }
 }
