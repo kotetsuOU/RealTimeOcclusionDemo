@@ -75,7 +75,7 @@ namespace Features.HapticsCollision.Processors
                     var smr = targetSkinnedMeshes[i];
                     if (smr == null) continue;
 
-                    smr.BakeMesh(_tempBakedMeshes[i], false);
+                    smr.BakeMesh(_tempBakedMeshes[i], true);
                     
                     CombineInstance ci = new CombineInstance();
                     ci.mesh = _tempBakedMeshes[i];

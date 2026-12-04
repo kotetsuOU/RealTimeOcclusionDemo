@@ -129,7 +129,8 @@ public class HCD_ClusterTracker
             else
             {
                 cluster.MissingFrames++;
-                cluster.IsAlive = false;
+                // maxMissingFrames 以内の一時的な欠損中は IsAlive を維持し、チャタリングを防止する
+                cluster.IsAlive = cluster.MissingFrames <= maxMissingFrames;
                 // Force を減衰させる（欠損中にフェードアウト）
                 cluster.Force = Mathf.Lerp(cluster.Force, 0f, forceSmoothingFactor);
                 _tracked[t] = cluster;
