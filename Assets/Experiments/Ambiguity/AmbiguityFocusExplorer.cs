@@ -17,7 +17,7 @@ using UnityEngine.InputSystem;
 /// 強度は 0〜255 の指令値で、実験と同じ換算（強度 ÷ 255 × Max Pascal）で、音圧にする。
 ///
 /// 操作：
-///   テンキー 4/6 : X（左/右）　8/5 : Z（前/奥）　9/3 : Y（上/下）　（矢印キー・PageUp/PageDown でも同じ）
+///   テンキー 4/6 : X（左/右）　8/5 : Z（前/奥）　9/7 : Y（上/下）　（矢印キー・PageUp/PageDown でも同じ）
 ///   + / - : 強度　　Shift = 粗く、Ctrl = 細かく
 ///   数字キー（列）1 : 上のみ　2 : 下のみ　3 : 全 8 台
 ///   Space : 出力 ON/OFF　　Enter : 現在の位置・強度を CSV に記録
@@ -67,7 +67,7 @@ public class AmbiguityFocusExplorer : MonoBehaviour
     [SerializeField] private bool showHud = true;
     [SerializeField, TextArea(4, 10)] private string status = "";
 
-    private enum K { Left, Right, Up, Down, PageUp, PageDown, Num4, Num6, Num8, Num5, Num9, Num3, Plus, Minus, Space, Enter, R, P, U, N, H, D1, D2, D3, Shift, Ctrl }
+    private enum K { Left, Right, Up, Down, PageUp, PageDown, Num4, Num6, Num8, Num5, Num9, Num7, Plus, Minus, Space, Enter, R, P, U, N, H, D1, D2, D3, Shift, Ctrl }
 
     private readonly float[] _next = new float[8];
     private StreamWriter _writer;
@@ -117,7 +117,7 @@ public class AmbiguityFocusExplorer : MonoBehaviour
         if (Fire(K.Up, K.Num8, 2))       { offsetMm.z += sz * mm; changed = true; }
         if (Fire(K.Down, K.Num5, 3))     { offsetMm.z -= sz * mm; changed = true; }
         if (Fire(K.PageUp, K.Num9, 4))   { offsetMm.y += mm; changed = true; }
-        if (Fire(K.PageDown, K.Num3, 5)) { offsetMm.y -= mm; changed = true; }
+        if (Fire(K.PageDown, K.Num7, 5)) { offsetMm.y -= mm; changed = true; }
 
         // 強度
         int step = Check(K.Shift, false) ? intensityCoarseStep : Check(K.Ctrl, false) ? intensityFineStep : intensityStep;
@@ -219,7 +219,7 @@ public class AmbiguityFocusExplorer : MonoBehaviour
     {
         if (!showHud) return;
         const string help =
-            "テンキー 4/6:X  8/5:Z  9/3:Y  +/-:強度  Shift:粗く Ctrl:細かく\n" +
+            "テンキー 4/6:X  8/5:Z  9/7:Y  +/-:強度  Shift:粗く Ctrl:細かく\n" +
             "1:上  2:下  3:全8台（数字列）  Space:出力ON/OFF  Enter:記録  R:相対を0に  P:手のひら計測  U:固定解除  N:ノイズ  H:表示";
         var style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 16, wordWrap = true };
         GUI.Box(new Rect(10, 10, 760, 190), status + "\n\n" + help, style);
@@ -294,7 +294,7 @@ public class AmbiguityFocusExplorer : MonoBehaviour
             case K.Num8: return B(kb.numpad8Key);
             case K.Num5: return B(kb.numpad5Key);
             case K.Num9: return B(kb.numpad9Key);
-            case K.Num3: return B(kb.numpad3Key);
+            case K.Num7: return B(kb.numpad7Key);
             case K.Plus: return B(kb.equalsKey) || B(kb.numpadPlusKey);
             case K.Minus: return B(kb.minusKey) || B(kb.numpadMinusKey);
             case K.Space: return B(kb.spaceKey);
@@ -304,7 +304,7 @@ public class AmbiguityFocusExplorer : MonoBehaviour
             case K.U: return B(kb.uKey);
             case K.N: return B(kb.nKey);
             case K.H: return B(kb.hKey);
-            case K.D1: return B(kb.digit1Key);   // 数字キーの列だけ（テンキーの 3 は Y に使う）
+            case K.D1: return B(kb.digit1Key);   // 数字キーの列だけ（テンキーと区別する）
             case K.D2: return B(kb.digit2Key);
             case K.D3: return B(kb.digit3Key);
             case K.Shift: return B(kb.leftShiftKey) || B(kb.rightShiftKey);
@@ -326,7 +326,7 @@ public class AmbiguityFocusExplorer : MonoBehaviour
             case K.Num8: return B(KeyCode.Keypad8);
             case K.Num5: return B(KeyCode.Keypad5);
             case K.Num9: return B(KeyCode.Keypad9);
-            case K.Num3: return B(KeyCode.Keypad3);
+            case K.Num7: return B(KeyCode.Keypad7);
             case K.Plus: return B(KeyCode.Equals) || B(KeyCode.Plus) || B(KeyCode.KeypadPlus);
             case K.Minus: return B(KeyCode.Minus) || B(KeyCode.KeypadMinus);
             case K.Space: return B(KeyCode.Space);
