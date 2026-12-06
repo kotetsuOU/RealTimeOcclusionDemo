@@ -47,6 +47,9 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
     [Tooltip("ON なら、数字キー 1〜4（テンキー可）でテスト A〜D を実行する。1=A 全8台・テスト座標 / 2=B 上グループ / 3=C 下グループ / 4=D 全8台・Upper Focus 位置。本番の実験中は OFF にする")]
     [SerializeField] private bool enableTestKeys = true;
 
+    [Tooltip("テスト（数字キー・右クリックメニュー）の提示中だけ、マスキングノイズを鳴らす。未設定なら鳴らさない。実験の進行中（すでに鳴っているとき）は、そちらを優先して止めない")]
+    [SerializeField] private AmbiguityMaskingNoise maskingNoise;
+
     [Tooltip("診断用。0 なら 1 回だけ送る。正の値なら、その間隔(ms)で同じ焦点を送り続ける（DebugFocus は約 25 ms ごとに送り続けている）")]
     [SerializeField] private float testResendIntervalMs = 0f;
     [Tooltip("診断用。振動子マスクの true/false の意味が逆だった場合に、反転して試す（上下の出し分けに影響。全デバイスのテストには影響しない）")]
@@ -233,6 +236,8 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
         if (backend == null || !backend.IsConnected) { Debug.LogWarning("[AmbiguityHAP][Test] 未接続"); yield break; }
         if (_testRunning) { Debug.Log($"[AmbiguityHAP][Test] {label}: 別のテストを実行中のため無視しました"); yield break; }
         _testRunning = true;
+        bool noiseStartedByTest = maskingNoise != null && !maskingNoise.IsPlaying;
+        if (noiseStartedByTest) maskingNoise.Play();
         EnsureSetup();
         Debug.Log($"[AmbiguityHAP][Test] {label}: pos={pos.ToString("F3")} pascal={pascal:F0} ids=[{string.Join(",", ids)}] {testDurationSec:F1}s  変調={hardware.EffectiveModulationMode}/{hardware.EffectiveSineFrequency:F0}Hz");
         backend.SendGroupedSingleFocus(pos, pascal, ids, hardware.ConnectedDevices, invertMask);
@@ -250,6 +255,7 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
             yield return new WaitForSecondsRealtime(testDurationSec);
         }
         Stop();
+        if (noiseStartedByTest) maskingNoise.StopNoise();
         _testRunning = false;
         Debug.Log($"[AmbiguityHAP][Test] {label}: 終了");
     }

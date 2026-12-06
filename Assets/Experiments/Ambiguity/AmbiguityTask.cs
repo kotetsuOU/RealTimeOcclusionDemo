@@ -109,6 +109,10 @@ public class AmbiguityTask : MonoBehaviour
     [Tooltip("提示が終わって、回答を待っている間の文言。空なら何も出さない")]
     [TextArea(1, 3)] public string responseText = "";
 
+    [Header("マスキングノイズ（未設定なら鳴らさない）")]
+    [Tooltip("試行のまとまりの間は鳴らし続け、位置合わせ・休憩・終了では止める。DebugSweep の間も鳴らす")]
+    [SerializeField] private AmbiguityMaskingNoise maskingNoise;
+
     [Header("実験者向け表示（Game ビューは SRD に出るため、既定では出さない）")]
     [Tooltip("ON なら Play 後すぐに開始する（Inspector の被験者・パターン設定を使う）。OFF なら Setup 画面（IMGUI）から開始")]
     public bool autoStart = true;
@@ -197,6 +201,7 @@ public class AmbiguityTask : MonoBehaviour
         StopAllCoroutines();
         SetVisual(false);
         _haptics?.Stop();
+        if (maskingNoise != null) maskingNoise.StopNoise();
         if (_writer != null)
         {
             try { _writer.Flush(); _writer.Dispose(); } catch { }
@@ -217,7 +222,8 @@ public class AmbiguityTask : MonoBehaviour
         _summaryPrinted = true;
         int total = _trials != null ? _trials.Count : 0;
         Debug.Log($"[Ambiguity] 終了: {(_finishedAll ? "全試行を完了" : "途中で終了")} / 記録した試行 {_rowsWritten}/{total}\n" +
-                  $"  試行ログ: {_logPath}\n  位置合わせログ: {_alignPath}");
+                  $"  試行ログ: {_logPath}\n  位置合わせログ: {_alignPath}" +
+                  (maskingNoise != null && maskingNoise.WasPlayed ? $"\n  マスキングノイズ: {maskingNoise.Describe()}" : ""));
     }
 
     // ------------------------------------------------------------------ UI
@@ -332,6 +338,7 @@ public class AmbiguityTask : MonoBehaviour
         if (palmTracker != null) { yield return AlignRoutine(); SetVisual(false); }
         SetParticipantMessage("");
         _phase = Phase.Running;
+        if (maskingNoise != null) maskingNoise.Play();
         yield return RunAll();
     }
 
@@ -344,6 +351,7 @@ public class AmbiguityTask : MonoBehaviour
         if (palmTracker != null) { yield return AlignRoutine(); SetVisual(false); }
         SetParticipantMessage("");
         _phase = Phase.Running;
+        if (maskingNoise != null) maskingNoise.Play();
 
         var levels = new List<int>();
         for (int l = Mathf.Clamp(debugStartLevel, 0, 255); l >= 0; l -= Mathf.Max(1, debugLevelStep)) levels.Add(l);
@@ -371,6 +379,7 @@ public class AmbiguityTask : MonoBehaviour
             }
         }
 
+        if (maskingNoise != null) maskingNoise.StopNoise();
         _phase = Phase.Finished;
         _expMsg = "デバッグ終了";
         SetParticipantMessage(finishText);
@@ -434,6 +443,7 @@ public class AmbiguityTask : MonoBehaviour
     {
         _showFixation = false;
         _phase = Phase.Rest;
+        if (maskingNoise != null) maskingNoise.StopNoise();   // 休憩では止める
         SetParticipantMessage(restText);
         _expMsg = string.Format(expRest, _trialIndex, _trials.Count);
         while (true)
@@ -449,6 +459,7 @@ public class AmbiguityTask : MonoBehaviour
         }
         SetParticipantMessage("");
         _phase = Phase.Running;
+        if (maskingNoise != null) maskingNoise.Play();
     }
 
     private void SetParticipantMessage(string text)
@@ -491,6 +502,7 @@ public class AmbiguityTask : MonoBehaviour
         if (palmTracker != null) palmTracker.Unfreeze();
         _haptics.Stop();
         _finishedAll = true;
+        if (maskingNoise != null) maskingNoise.StopNoise();
         if (_writer != null) { _writer.Flush(); _writer.Dispose(); _writer = null; }
     }
 
