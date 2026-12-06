@@ -19,10 +19,19 @@ public class AmbiguityTask : MonoBehaviour
     private enum Phase { Setup, AlignWait, Measuring, Confirm, Running, Rest, Finished }
     public enum RunMode { Experiment, DebugSweep }
 
+    /// <summary>強度の与え方（指示書 3.2）。値は従来のパターン番号 1〜3 と同じ（シーンの保存値と CSV の数値を保つため）。</summary>
+    public enum IntensityPattern
+    {
+        [InspectorName("1：上下とも同じ強度で変化")] BothVary = 1,
+        [InspectorName("2：手のひら側は固定、手の甲側だけ変化")] PalmFixed_BackVaries = 2,
+        [InspectorName("3：手の甲側は固定、手のひら側だけ変化")] BackFixed_PalmVaries = 3,
+    }
+
     [Header("被験者・パターン（開始前UIでも変更可）")]
     [Tooltip("P1, P2, ... （本人は S0）。氏名は入れない")]
     public string participant = "S0";
-    [Range(1, 3)] public int pattern = 1;
+    [Tooltip("強度の与え方。2・3 のときの固定側の強度は、下の Fixed Value")]
+    public IntensityPattern pattern = IntensityPattern.BothVary;
     [Tooltip("パターン2・3の固定側の強度")]
     [Range(0, 255)] public int fixedValue = 125;
     [Tooltip("0 = 被験者ラベルとパターンから自動で決める")]
@@ -166,7 +175,7 @@ public class AmbiguityTask : MonoBehaviour
         SetVisual(false);
         if (participantDisplay != null) { participantDisplay.ShowFixation(false); participantDisplay.ShowMessage(""); }
         _setupParticipant = participant;
-        _setupPattern = pattern;
+        _setupPattern = (int)pattern;
         _setupSeedText = seed.ToString(CultureInfo.InvariantCulture);
         _setupFixedText = fixedValue.ToString(CultureInfo.InvariantCulture);
     }
@@ -248,7 +257,7 @@ public class AmbiguityTask : MonoBehaviour
     private void BeginFromUi()
     {
         participant = SanitizeLabel(_setupParticipant);
-        pattern = Mathf.Clamp(_setupPattern, 1, 3);
+        pattern = (IntensityPattern)Mathf.Clamp(_setupPattern, 1, 3);
         if (int.TryParse(_setupFixedText, out int f)) fixedValue = Mathf.Clamp(f, 0, 255);
         if (int.TryParse(_setupSeedText, out int s)) seed = s;
         StartExperiment();
@@ -270,10 +279,10 @@ public class AmbiguityTask : MonoBehaviour
             return;
         }
 
-        _usedSeed = seed != 0 ? seed : AmbiguityTrialGenerator.DeriveSeed(participant, pattern);
-        _trials = AmbiguityTrialGenerator.Generate(pattern, fixedValue, _usedSeed, visualDelayMinMs, visualDelayMaxMs);
+        _usedSeed = seed != 0 ? seed : AmbiguityTrialGenerator.DeriveSeed(participant, (int)pattern);
+        _trials = AmbiguityTrialGenerator.Generate((int)pattern, fixedValue, _usedSeed, visualDelayMinMs, visualDelayMaxMs);
 
-        string err = AmbiguityTrialGenerator.Validate(_trials, pattern, fixedValue);
+        string err = AmbiguityTrialGenerator.Validate(_trials, (int)pattern, fixedValue);
         if (err != null) { Debug.LogError("[Ambiguity] 試行リスト検証に失敗: " + err); return; }
 
         _timingRng = new System.Random(_usedSeed ^ 0x5A5A5A5A); // ITI 用（試行順序とは独立）
@@ -286,14 +295,14 @@ public class AmbiguityTask : MonoBehaviour
         string dir = string.IsNullOrEmpty(logDirectory)
             ? Path.Combine(Application.persistentDataPath, "AmbiguityLogs") : logDirectory;
         Directory.CreateDirectory(dir);
-        string name = $"{participant}_pattern{pattern}_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
+        string name = $"{participant}_pattern{(int)pattern}_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
         string path = Path.Combine(dir, name);
         _writer = new StreamWriter(path, false, new UTF8Encoding(true)) { AutoFlush = true };
         _writer.WriteLine("participant,pattern,seed,trialIndex,side,level,outputIntensity,visual,visualDelayMs,response,rtMs,timestamp");
         _writer.Flush();
         Debug.Log("[Ambiguity] ログ: " + path);
 
-        string alignPath = Path.Combine(dir, $"{participant}_pattern{pattern}_{DateTime.Now:yyyyMMdd_HHmmss}_alignment.csv");
+        string alignPath = Path.Combine(dir, $"{participant}_pattern{(int)pattern}_{DateTime.Now:yyyyMMdd_HHmmss}_alignment.csv");
         _alignWriter = new StreamWriter(alignPath, false, new UTF8Encoding(true)) { AutoFlush = true };
         _alignWriter.WriteLine("timestamp,trialsCompleted,success,palmY,upperX,upperY,upperZ,downX,downY,downZ");
         _alignWriter.Flush();
@@ -542,7 +551,7 @@ public class AmbiguityTask : MonoBehaviour
         var inv = CultureInfo.InvariantCulture;
         string rt = double.IsNaN(rtMs) ? "" : rtMs.ToString("F1", inv);
         _writer.WriteLine(string.Join(",",
-            participant, pattern, _usedSeed, _trialIndex,
+            participant, (int)pattern, _usedSeed, _trialIndex,
             t.side.ToString().ToLowerInvariant(), t.level, t.outputIntensity,
             t.visual ? 1 : 0, t.visualDelayMs.ToString("F1", inv),
             response, rt, DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fff", inv)));
