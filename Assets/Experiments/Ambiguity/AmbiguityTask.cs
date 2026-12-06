@@ -131,6 +131,10 @@ public class AmbiguityTask : MonoBehaviour
         }
     }
     private StreamWriter _alignWriter;
+    private string _logPath, _alignPath;      // 終了時に Console へ表示する保存先
+    private int _rowsWritten;                 // CSV に書き込んだ試行数
+    private bool _finishedAll;                // 全試行を完了したか（false なら中断）
+    private bool _summaryPrinted;
     private IAmbiguityHaptics _haptics;
     private List<AmbiguityTrial> _trials;
     private StreamWriter _writer;
@@ -203,6 +207,17 @@ public class AmbiguityTask : MonoBehaviour
             try { _alignWriter.Flush(); _alignWriter.Dispose(); } catch { }
             _alignWriter = null;
         }
+        PrintSummary();
+    }
+
+    /// <summary>Play を止めたとき（または終了時）に、ログの保存先と記録した試行数を Console に1回だけ出す。</summary>
+    private void PrintSummary()
+    {
+        if (_summaryPrinted || string.IsNullOrEmpty(_logPath)) return;   // ログを開いていない（デバッグモードなど）なら出さない
+        _summaryPrinted = true;
+        int total = _trials != null ? _trials.Count : 0;
+        Debug.Log($"[Ambiguity] 終了: {(_finishedAll ? "全試行を完了" : "途中で終了")} / 記録した試行 {_rowsWritten}/{total}\n" +
+                  $"  試行ログ: {_logPath}\n  位置合わせログ: {_alignPath}");
     }
 
     // ------------------------------------------------------------------ UI
@@ -297,12 +312,14 @@ public class AmbiguityTask : MonoBehaviour
         Directory.CreateDirectory(dir);
         string name = $"{participant}_pattern{(int)pattern}_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
         string path = Path.Combine(dir, name);
+        _logPath = path;
         _writer = new StreamWriter(path, false, new UTF8Encoding(true)) { AutoFlush = true };
         _writer.WriteLine("participant,pattern,seed,trialIndex,side,level,outputIntensity,visual,visualDelayMs,response,rtMs,timestamp");
         _writer.Flush();
         Debug.Log("[Ambiguity] ログ: " + path);
 
         string alignPath = Path.Combine(dir, $"{participant}_pattern{(int)pattern}_{DateTime.Now:yyyyMMdd_HHmmss}_alignment.csv");
+        _alignPath = alignPath;
         _alignWriter = new StreamWriter(alignPath, false, new UTF8Encoding(true)) { AutoFlush = true };
         _alignWriter.WriteLine("timestamp,trialsCompleted,success,palmY,upperX,upperY,upperZ,downX,downY,downZ");
         _alignWriter.Flush();
@@ -473,6 +490,7 @@ public class AmbiguityTask : MonoBehaviour
         SetParticipantMessage(finishText);
         if (palmTracker != null) palmTracker.Unfreeze();
         _haptics.Stop();
+        _finishedAll = true;
         if (_writer != null) { _writer.Flush(); _writer.Dispose(); _writer = null; }
     }
 
@@ -556,6 +574,7 @@ public class AmbiguityTask : MonoBehaviour
             t.visual ? 1 : 0, t.visualDelayMs.ToString("F1", inv),
             response, rt, DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fff", inv)));
         _writer.Flush();
+        _rowsWritten++;
     }
 
     private static string SanitizeLabel(string s)
