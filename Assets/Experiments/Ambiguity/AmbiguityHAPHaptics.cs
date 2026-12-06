@@ -129,6 +129,38 @@ public class AmbiguityHAPHaptics : MonoBehaviour, IAmbiguityHaptics
 
     public bool IsReady => hardware != null && hardware.IsConnected;
 
+    // ------------------------------------------------------------------ 外部（焦点の探索ツールなど）向けの窓口
+
+    /// <summary>強度 255 に対応する音圧（Pa）</summary>
+    public float MaxPascal => maxPascal;
+    /// <summary>AM 変調の周波数（Hz）</summary>
+    public float ModulationFreqHz => modulationFreq;
+    public System.Collections.Generic.IReadOnlyList<int> UpperDeviceIds => upperDeviceIds;
+    public System.Collections.Generic.IReadOnlyList<int> DownDeviceIds => downDeviceIds;
+
+    /// <summary>シーン上の、全デバイスの ID</summary>
+    public System.Collections.Generic.List<int> AllDeviceIds()
+    {
+        var ids = new System.Collections.Generic.List<int>();
+        if (hardware != null) foreach (var d in hardware.ConnectedDevices) ids.Add(d.ID);
+        return ids;
+    }
+
+    /// <summary>数字キーのテスト（1〜4）を有効／無効にする。他のツールとキーが重なるときに止める</summary>
+    public void SetTestKeysEnabled(bool on) => enableTestKeys = on;
+
+    /// <summary>
+    /// 任意の位置・音圧・デバイス群で、焦点を1回送る。変調（Sine）と既存コントローラーの停止を、送る前に確認する。
+    /// </summary>
+    public bool SendAt(Vector3 position, float pascal, System.Collections.Generic.IReadOnlyList<int> ids)
+    {
+        var backend = hardware != null ? hardware.Backend : null;
+        if (backend == null || !backend.IsConnected) return false;
+        EnsureSetup();
+        backend.SendGroupedSingleFocus(position, pascal, ids, hardware.ConnectedDevices, invertMask);
+        return true;
+    }
+
     public void Present(AmbiguitySide side, int intensity)
     {
         intensity = Mathf.Clamp(intensity, 0, 255);
