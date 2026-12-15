@@ -9,10 +9,50 @@ namespace Core.Logging
     /// </summary>
     public class AppLogLookupEngine
     {
+        private readonly struct TargetTagKey : IEquatable<TargetTagKey>
+        {
+#if UNITY_6000_5_OR_NEWER
+            public readonly EntityId TargetId;
+#else
+            public readonly int TargetId;
+#endif
+            public readonly string Tag;
+
+#if UNITY_6000_5_OR_NEWER
+            public TargetTagKey(EntityId targetId, string tag)
+#else
+            public TargetTagKey(int targetId, string tag)
+#endif
+            {
+                TargetId = targetId;
+                Tag = tag ?? string.Empty;
+            }
+
+            public bool Equals(TargetTagKey other)
+            {
+                return TargetId.Equals(other.TargetId) &&
+                       StringComparer.OrdinalIgnoreCase.Equals(Tag, other.Tag);
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is TargetTagKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = TargetId.GetHashCode();
+                    return (hash * 397) ^ StringComparer.OrdinalIgnoreCase.GetHashCode(Tag);
+                }
+            }
+        }
+
         private readonly object _lock = new object();
         private readonly Dictionary<UnityEngine.Object, LogInstanceEntry> _objectLookup = new Dictionary<UnityEngine.Object, LogInstanceEntry>();
         private readonly Dictionary<string, LogInstanceEntry> _nameLookup = new Dictionary<string, LogInstanceEntry>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, LogInstanceEntry> _targetTagLookup = new Dictionary<string, LogInstanceEntry>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<TargetTagKey, LogInstanceEntry> _targetTagLookup = new Dictionary<TargetTagKey, LogInstanceEntry>();
 
         public void BuildLookup(List<LogCategoryGroup> categoryGroups)
         {
@@ -43,9 +83,8 @@ namespace Core.Logging
 
                                 AppLogger.RegisterContext(entry.target);
 
-                                if (!string.IsNullOrEmpty(entry.tag))
+                                if (!string.IsNullOrEmpty(entry.tag) && TryCreateTargetTagKey(entry.target, entry.tag, out var key))
                                 {
-                                    string key = GetTargetTagKey(entry.target, entry.tag);
                                     _targetTagLookup[key] = entry;
                                 }
                             }
@@ -74,13 +113,11 @@ namespace Core.Logging
                 {
                     if (!string.IsNullOrEmpty(subTag))
                     {
-                        if (!ReferenceEquals(targetObject, null))
+                        if (!ReferenceEquals(targetObject, null) &&
+                            TryCreateTargetTagKey(targetObject, subTag, out var targetTagKey) &&
+                            _targetTagLookup.TryGetValue(targetTagKey, out var targetTagEntry))
                         {
-                            string targetTagKey = GetTargetTagKey(targetObject, subTag);
-                            if (_targetTagLookup.TryGetValue(targetTagKey, out var targetTagEntry))
-                            {
-                                return targetTagEntry.IsEnabled(level);
-                            }
+                            return targetTagEntry.IsEnabled(level);
                         }
 
                         if (_nameLookup.TryGetValue(subTag, out var tagEntry))
@@ -141,6 +178,30 @@ namespace Core.Logging
             lock (_lock)
             {
                 return _nameLookup.ContainsKey(tag);
+            }
+        }
+
+        private static bool TryCreateTargetTagKey(UnityEngine.Object target, string tag, out TargetTagKey key)
+        {
+            if (ReferenceEquals(target, null) || string.IsNullOrEmpty(tag))
+            {
+                key = default;
+                return false;
+            }
+
+            try
+            {
+#if UNITY_6000_5_OR_NEWER
+                key = new TargetTagKey(target.GetEntityId(), tag);
+#else
+                key = new TargetTagKey(target.GetInstanceID(), tag);
+#endif
+                return true;
+            }
+            catch (Exception)
+            {
+                key = default;
+                return false;
             }
         }
 

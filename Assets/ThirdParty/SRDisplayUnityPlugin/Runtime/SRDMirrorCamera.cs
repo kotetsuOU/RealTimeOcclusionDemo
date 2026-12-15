@@ -24,6 +24,12 @@ namespace SRD.Core
         private Dictionary<Camera, bool> _originalInvertCulling = new Dictionary<Camera, bool>();
         private Dictionary<Camera, CameraClearFlags> _originalClearFlags = new Dictionary<Camera, CameraClearFlags>();
         private Dictionary<Camera, Color> _originalBackgroundColors = new Dictionary<Camera, Color>();
+#if UNITY_6000_5_OR_NEWER
+        private readonly Dictionary<EntityId, bool> _eyeCameraCache = new Dictionary<EntityId, bool>();
+#else
+        private readonly Dictionary<int, bool> _eyeCameraCache = new Dictionary<int, bool>();
+#endif
+        private readonly List<Camera> _childCameras = new List<Camera>();
 
         private void EnsureDebugLogger()
         {
@@ -63,9 +69,11 @@ namespace SRD.Core
         {
             if (!Application.isPlaying || !enableMirror || srdManager == null) return;
 
-            Camera[] cameras = GetComponentsInChildren<Camera>(true);
-            foreach (var cam in cameras)
+            _childCameras.Clear();
+            GetComponentsInChildren(true, _childCameras);
+            for (int i = 0; i < _childCameras.Count; i++)
             {
+                Camera cam = _childCameras[i];
                 if (cam == null || !cam.enabled) continue;
                 if (!IsTargetEyeCamera(cam)) continue;
 
@@ -89,6 +97,8 @@ namespace SRD.Core
             RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
             RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
 #endif
+            _eyeCameraCache.Clear();
+            _childCameras.Clear();
             RestoreAllCameras();
         }
 
@@ -100,9 +110,21 @@ namespace SRD.Core
         private bool IsTargetEyeCamera(Camera cam)
         {
             if (cam == null) return false;
+#if UNITY_6000_5_OR_NEWER
+            EntityId id = cam.GetEntityId();
+#else
+            int id = cam.GetInstanceID();
+#endif
+            if (_eyeCameraCache.TryGetValue(id, out bool isEye))
+            {
+                return isEye;
+            }
+
             string camName = cam.name;
-            return camName.IndexOf("LeftEyeCamera", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   camName.IndexOf("RightEyeCamera", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            isEye = camName.IndexOf("LeftEyeCamera", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    camName.IndexOf("RightEyeCamera", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            _eyeCameraCache[id] = isEye;
+            return isEye;
         }
 
         private void RestoreAllCameras()

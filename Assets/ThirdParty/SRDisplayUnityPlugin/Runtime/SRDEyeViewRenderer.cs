@@ -203,7 +203,7 @@ namespace SRD.Core
                     {
                         foreach (Camera camera in cameras)
                         {
-                            if (camera.name != eyeCamera.name)
+                            if (camera != eyeCamera)
                             {
                                 continue;
                             }
@@ -221,7 +221,7 @@ namespace SRD.Core
                 {
                     SRPCallbackFuncForCameraRendering srpCallback = (context, camera) =>
                     {
-                        if (camera.name != eyeCamera.name)
+                        if (camera != eyeCamera)
                         {
                             return;
                         }
@@ -236,7 +236,7 @@ namespace SRD.Core
             {
                 Camera.CameraCallback cameraStateUpdate = (camera) =>
                 {
-                    if (camera.name != eyeCamera.name)
+                    if (camera != eyeCamera)
                     {
                         return;
                     }
@@ -265,7 +265,7 @@ namespace SRD.Core
                     {
                         foreach (Camera camera in cameras)
                         {
-                            if (camera.name != eyeCamera.name)
+                            if (camera != eyeCamera)
                             {
                                 continue;
                             }
@@ -307,7 +307,7 @@ namespace SRD.Core
                 {
                     SRPCallbackFuncForCameraRendering srpCallback = (context, camera) =>
                     {
-                        if (camera.name != eyeCamera.name)
+                        if (camera != eyeCamera)
                         {
                             return;
                         }

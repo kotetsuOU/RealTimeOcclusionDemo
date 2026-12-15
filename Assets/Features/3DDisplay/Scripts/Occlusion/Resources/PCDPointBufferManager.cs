@@ -65,7 +65,6 @@ public class PCDPointBufferManager
     public void SetExternalBuffer(ComputeBuffer buffer, int count)
     {
         ComputeBuffer prevBuffer = _externalPointBuffer;
-        int prevCount = _externalPointCount;
         bool prevUse = _useExternalBuffer;
 
         if (buffer != null && buffer.IsValid())
@@ -81,7 +80,9 @@ public class PCDPointBufferManager
             _externalPointCount = 0;
         }
 
-        if (prevUse != _useExternalBuffer || prevBuffer != _externalPointBuffer || prevCount != _externalPointCount)
+        // 外部バッファの有効状態またはバッファ参照が変わった場合のみ内部再構築とログ出力を行う
+        // （毎フレーム変動する点群数 count の変化だけでは内部 CPU バッファを再構築しない）
+        if (prevUse != _useExternalBuffer || prevBuffer != _externalPointBuffer)
         {
             _isDataDirty = true;
             AppLogger.Log(PCD_LogTriggers.TagBuffer, $"External buffer state changed: useExternalBuffer={_useExternalBuffer}, count={_externalPointCount}");

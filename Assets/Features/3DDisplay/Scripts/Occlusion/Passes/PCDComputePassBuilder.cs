@@ -32,6 +32,7 @@ internal class PCDComputePassBuilder
             ctx.Settings = settings;
             ctx.Kernels = kernels;
             ctx.Resources = resources;
+            ctx.Stages = stages;
             ctx.ScreenWidth = preData.ScreenWidth;
             ctx.ScreenHeight = preData.ScreenHeight;
             ctx.ScreenParams = new Vector4(preData.ScreenWidth, preData.ScreenHeight, 0, 0);
@@ -125,14 +126,23 @@ internal class PCDComputePassBuilder
             bool useHoleFilling = settings.holeFillingMethod != PCDRendererFeature.PCD_HoleFillingMethod.None;
             outHandles.finalImage = renderGraph.ImportTexture(useHoleFilling ? resources.FinalImage : resources.OcclusionResultMap);
 
-            // --- Compute 実行関数の登録 ---
-            builder.SetRenderFunc((PCDPipelineContext passCtx, UnsafeGraphContext graphCtx) =>
+            // --- Compute 実行関数の登録 (static ラムダにより毎フレームのクロージャ GC を抑止) ---
+            builder.SetRenderFunc(static (PCDPipelineContext passCtx, UnsafeGraphContext graphCtx) =>
             {
                 var cmd = CommandBufferHelpers.GetNativeCommandBuffer(graphCtx.cmd);
-                foreach (var stage in stages)
+                IPCDPipelineStage[] passStages = passCtx.Stages;
+                if (passStages == null)
                 {
+                    return;
+                }
+
+                for (int i = 0; i < passStages.Length; i++)
+                {
+                    IPCDPipelineStage stage = passStages[i];
                     if (stage.ShouldExecute(passCtx))
+                    {
                         stage.Execute(cmd, passCtx);
+                    }
                 }
             });
 

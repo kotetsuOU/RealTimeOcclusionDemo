@@ -52,6 +52,7 @@ internal class PCDPipelineContext
     // =========================================================================
     public PCDKernelRegistry Kernels;
     public PCDResourcePool Resources;
+    public IPCDPipelineStage[] Stages;
 
     // =========================================================================
     // バッファ管理

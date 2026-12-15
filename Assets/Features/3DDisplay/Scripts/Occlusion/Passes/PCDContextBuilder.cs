@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -16,6 +17,15 @@ internal class PCDContextBuilder
     private int _lastCalculatedFrame = -1;
     private ComputeBuffer _cachedActiveBuffer;
     private int _cachedActiveCount;
+
+    // 毎フレームの cam.name 文字列生成 (GC.Alloc) を防ぐためのカメラ判定キャッシュ
+#if UNITY_6000_5_OR_NEWER
+    private readonly Dictionary<EntityId, bool> _cameraFilterCache = new Dictionary<EntityId, bool>();
+#else
+    private readonly Dictionary<int, bool> _cameraFilterCache = new Dictionary<int, bool>();
+#endif
+    private PCDRendererFeature.PCD_CameraTargetMode _cachedTargetMode;
+    private string _cachedNameFilter;
 
     // デバッグログ用状態キャプチャ
     private bool _lastShouldSkip = false;
@@ -66,29 +76,7 @@ internal class PCDContextBuilder
 
         // CullingMask が 0 のカメラ、またはカメラターゲットモードのフィルタ条件に合致しない場合は即座にスキップ
         bool isCullingMaskZero = data.Camera != null && data.Camera.cullingMask == 0;
-        bool isCameraFiltered = false;
-        if (data.Camera != null)
-        {
-            if (settings.cameraTargetMode == PCDRendererFeature.PCD_CameraTargetMode.VirtualCamerasOnly)
-            {
-                isCameraFiltered = string.IsNullOrEmpty(data.Camera.name) ||
-                                   data.Camera.name.IndexOf("virtual", System.StringComparison.OrdinalIgnoreCase) < 0;
-            }
-            else if (settings.cameraTargetMode == PCDRendererFeature.PCD_CameraTargetMode.CustomFilter && !string.IsNullOrEmpty(settings.cameraNameFilter))
-            {
-                isCameraFiltered = string.IsNullOrEmpty(data.Camera.name) ||
-                                   data.Camera.name.IndexOf(settings.cameraNameFilter, System.StringComparison.OrdinalIgnoreCase) < 0;
-            }
-            else // AllValidCameras
-            {
-                // 評価用・補助・プレビューカメラ（OPESceneCameraAdditional, SICESISceneCameraAdditional, Preview, SceneCamera等）は不要なため除外
-                isCameraFiltered = !string.IsNullOrEmpty(data.Camera.name) &&
-                                   (data.Camera.name.IndexOf("Additional", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                    data.Camera.name.IndexOf("Preview", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                    data.Camera.name.IndexOf("SICESI", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                    data.Camera.name.IndexOf("OPE", System.StringComparison.OrdinalIgnoreCase) >= 0);
-            }
-        }
+        bool isCameraFiltered = data.Camera != null && IsCameraFiltered(data.Camera, settings);
 
         if (isCullingMaskZero || isCameraFiltered)
         {
@@ -300,5 +288,51 @@ internal class PCDContextBuilder
         }
 
         return data;
+    }
+
+    private bool IsCameraFiltered(Camera cam, in PCDRendererFeature.PCDRenderSettings settings)
+    {
+        if (_cachedTargetMode != settings.cameraTargetMode ||
+            !string.Equals(_cachedNameFilter, settings.cameraNameFilter, System.StringComparison.Ordinal))
+        {
+            _cameraFilterCache.Clear();
+            _cachedTargetMode = settings.cameraTargetMode;
+            _cachedNameFilter = settings.cameraNameFilter;
+        }
+
+#if UNITY_6000_5_OR_NEWER
+        EntityId camId = cam.GetEntityId();
+#else
+        int camId = cam.GetInstanceID();
+#endif
+        if (_cameraFilterCache.TryGetValue(camId, out bool isFiltered))
+        {
+            return isFiltered;
+        }
+
+        string camName = cam.name;
+        if (settings.cameraTargetMode == PCDRendererFeature.PCD_CameraTargetMode.VirtualCamerasOnly)
+        {
+            isFiltered = string.IsNullOrEmpty(camName) ||
+                         camName.IndexOf("virtual", System.StringComparison.OrdinalIgnoreCase) < 0;
+        }
+        else if (settings.cameraTargetMode == PCDRendererFeature.PCD_CameraTargetMode.CustomFilter &&
+                 !string.IsNullOrEmpty(settings.cameraNameFilter))
+        {
+            isFiltered = string.IsNullOrEmpty(camName) ||
+                         camName.IndexOf(settings.cameraNameFilter, System.StringComparison.OrdinalIgnoreCase) < 0;
+        }
+        else // AllValidCameras
+        {
+            // 評価用・補助・プレビューカメラ（OPESceneCameraAdditional, SICESISceneCameraAdditional, Preview, SceneCamera等）は不要なため除外
+            isFiltered = !string.IsNullOrEmpty(camName) &&
+                         (camName.IndexOf("Additional", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                          camName.IndexOf("Preview", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                          camName.IndexOf("SICESI", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                          camName.IndexOf("OPE", System.StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        _cameraFilterCache[camId] = isFiltered;
+        return isFiltered;
     }
 }

@@ -24,6 +24,11 @@ namespace SRD.Core
 
         private int _lastLoggedFrame = -1;
         private HashSet<string> _loggedEyesThisFrame = new HashSet<string>();
+#if UNITY_6000_5_OR_NEWER
+        private readonly Dictionary<EntityId, bool> _eyeCameraCache = new Dictionary<EntityId, bool>();
+#else
+        private readonly Dictionary<int, bool> _eyeCameraCache = new Dictionary<int, bool>();
+#endif
 
         public void RegisterLogTriggers(LogCategoryGroup group, HashSet<string> existingLabels)
         {
@@ -75,15 +80,18 @@ namespace SRD.Core
             RenderPipelineManager.beginFrameRendering -= OnBeginFrameRendering;
 #endif
 #endif
+            _eyeCameraCache.Clear();
         }
 
 #if UNITY_2019_1_OR_NEWER
 #if UNITY_2021_1_OR_NEWER
         private void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
         {
+            if (Time.frameCount % 60 != 0) return;
             if (!Application.isPlaying || _mirrorCamera == null || !_mirrorCamera.enableMirror) return;
-            foreach (var cam in cameras)
+            for (int i = 0; i < cameras.Count; i++)
             {
+                Camera cam = cameras[i];
                 if (IsSRDEyeCamera(cam))
                 {
                     LogProjDetCheck("OnBeginContextRendering", cam);
@@ -93,9 +101,11 @@ namespace SRD.Core
 #else
         private void OnBeginFrameRendering(ScriptableRenderContext context, Camera[] cameras)
         {
+            if (Time.frameCount % 60 != 0) return;
             if (!Application.isPlaying || _mirrorCamera == null || !_mirrorCamera.enableMirror) return;
-            foreach (var cam in cameras)
+            for (int i = 0; i < cameras.Length; i++)
             {
+                Camera cam = cameras[i];
                 if (IsSRDEyeCamera(cam))
                 {
                     LogProjDetCheck("OnBeginFrameRendering", cam);
@@ -106,6 +116,7 @@ namespace SRD.Core
 
         private void OnBeginCameraRendering(ScriptableRenderContext context, Camera cam)
         {
+            if (Time.frameCount % 60 != 0) return;
             if (!Application.isPlaying || _mirrorCamera == null || !_mirrorCamera.enableMirror) return;
 
             if (IsSRDEyeCamera(cam))
@@ -119,7 +130,20 @@ namespace SRD.Core
         private bool IsSRDEyeCamera(Camera cam)
         {
             if (cam == null) return false;
-            return cam.name.Contains("LeftEyeCamera") || cam.name.Contains("RightEyeCamera");
+#if UNITY_6000_5_OR_NEWER
+            EntityId id = cam.GetEntityId();
+#else
+            int id = cam.GetInstanceID();
+#endif
+            if (_eyeCameraCache.TryGetValue(id, out bool isEye))
+            {
+                return isEye;
+            }
+
+            string camName = cam.name;
+            isEye = camName.Contains("LeftEyeCamera") || camName.Contains("RightEyeCamera");
+            _eyeCameraCache[id] = isEye;
+            return isEye;
         }
 
         private void LogProjDetCheck(string stageName, Camera cam)
