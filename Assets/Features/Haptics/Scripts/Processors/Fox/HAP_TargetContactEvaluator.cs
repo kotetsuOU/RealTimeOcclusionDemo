@@ -28,6 +28,47 @@ namespace Features.Haptics.Processors
         }
 
         /// <summary>
+        /// 事前に取得済みのクラスタ一覧および Precision モード設定を用いてターゲットのアクティブ状態を判定します（ホットパス用）。
+        /// </summary>
+        public static bool IsTargetActive(
+            HAP_BaseObjectHapticsController controller,
+            HapticsTargetInfo info,
+            IReadOnlyList<TrackedCluster>? cachedClusters,
+            bool includePrecision)
+        {
+            if (controller == null || info.Transform == null) return false;
+            if (!info.IsEnabled) return false;
+
+            Vector3 pos = info.Transform.position + info.Offset;
+            float threshold = info.HandContactThreshold > 0f ? info.HandContactThreshold : controller.handContactThreshold;
+            if (!IsGrounded(controller, info.Transform, pos, info.ShouldApplyAirborneCheck))
+            {
+                return false;
+            }
+
+            if (controller.onlyTargetHandContact)
+            {
+                if (!TryGetClosestClusterContact(cachedClusters, pos, out _, out float closestDistance, includePrecision) ||
+                    closestDistance > threshold)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 指定されたコントローラーが参照する HCD_Pipeline で Precision モードが有効かどうかを返します。
+        /// </summary>
+        public static bool ShouldCheckPrecision(HAP_BaseObjectHapticsController controller)
+        {
+            if (controller == null) return true;
+            HCD_Pipeline? pipeline = ResolvePipeline(controller);
+            return pipeline == null || pipeline.clusteringProcessor == null || pipeline.clusteringProcessor.precisionMode;
+        }
+
+        /// <summary>
         /// 指定されたターゲットが現在ハプティクス照射可能なアクティブ状態であるかどうかを判定します。
         /// </summary>
         public static bool IsTargetActive(
@@ -95,7 +136,8 @@ namespace Features.Haptics.Processors
             IReadOnlyList<TrackedCluster>? clusters,
             Vector3 targetPos,
             out Vector3 closestPoint,
-            out float closestDistance)
+            out float closestDistance,
+            bool includePrecision = true)
         {
             closestPoint = Vector3.zero;
             closestDistance = float.MaxValue;
@@ -113,23 +155,26 @@ namespace Features.Haptics.Processors
                 UpdateClosestCandidate(c.RawPointPosition, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
                 UpdateClosestCandidate(c.MeshSurfacePosition, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
 
-                var p = c.Precision;
-                UpdateClosestCandidate(p.rp00, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp01, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp02, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp03, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp04, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp05, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp06, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp07, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp08, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp09, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp10, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp11, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp12, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp13, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp14, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
-                UpdateClosestCandidate(p.rp15, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                if (includePrecision)
+                {
+                    var p = c.Precision;
+                    UpdateClosestCandidate(p.rp00, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp01, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp02, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp03, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp04, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp05, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp06, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp07, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp08, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp09, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp10, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp11, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp12, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp13, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp14, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                    UpdateClosestCandidate(p.rp15, targetPos, ref closestPoint, ref bestSqrDist, ref found, allowZero: false);
+                }
             }
 
             if (found)
@@ -154,7 +199,10 @@ namespace Features.Haptics.Processors
 
             if (controller.onlyTargetHandContact)
             {
-                if (!TryGetClosestClusterContact(controller, pos, out _, out float closestDistance) ||
+                HCD_Pipeline? pipeline = ResolvePipeline(controller);
+                IReadOnlyList<TrackedCluster>? clusters = pipeline != null ? pipeline.GetTrackedClusters() : null;
+                bool includePrecision = pipeline == null || pipeline.clusteringProcessor == null || pipeline.clusteringProcessor.precisionMode;
+                if (!TryGetClosestClusterContact(clusters, pos, out _, out float closestDistance, includePrecision) ||
                     closestDistance > threshold)
                 {
                     return false;

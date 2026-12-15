@@ -115,6 +115,8 @@ namespace Features.Haptics.Backends.Legacy
         public void ApplyTemperature(float temperature)
             => _hardwareConfigurator.ApplyTemperature(_autd, temperature);
 
+        public bool CanAcceptFociSend(bool synchronousSend) => IsConnected;
+
         public void SendFoci(
             IReadOnlyList<HAP_FociGenerator.ClusterFociData> clusterData,
             IReadOnlyList<AUTD3Device> connectedDevices,

@@ -1,5 +1,6 @@
 using UnityEngine;
 using System.Collections.Generic;
+using Features.Haptics.Processors;
 
 #nullable enable
 
@@ -9,6 +10,45 @@ using System.Collections.Generic;
 /// </summary>
 public static class HAP_ObjectFociGenerator
 {
+    private static readonly List<HapticsTargetInfo> _activeCandidatesBuffer = new List<HapticsTargetInfo>(16);
+    private static readonly List<HAP_FociGenerator.ClusterFociData> _clusterPool = new List<HAP_FociGenerator.ClusterFociData>(16);
+    private static readonly List<List<Vector3>> _stmFramePool = new List<List<Vector3>>(16);
+
+    private static HAP_FociGenerator.ClusterFociData AcquireClusterData(
+        int poolIndex,
+        TrackedCluster cluster,
+        bool isGainStm,
+        float stmFrequency)
+    {
+        if (poolIndex < _clusterPool.Count)
+        {
+            HAP_FociGenerator.ClusterFociData pooled = _clusterPool[poolIndex];
+            pooled.Reset(cluster, isGainStm, stmFrequency);
+            return pooled;
+        }
+
+        var created = new HAP_FociGenerator.ClusterFociData(cluster);
+        created.IsGainSTM = isGainStm;
+        created.STMFrequency = stmFrequency;
+        _clusterPool.Add(created);
+        return created;
+    }
+
+    private static List<Vector3> AcquireStmFrame(ref int poolIndex)
+    {
+        if (poolIndex < _stmFramePool.Count)
+        {
+            List<Vector3> frame = _stmFramePool[poolIndex++];
+            frame.Clear();
+            return frame;
+        }
+
+        var created = new List<Vector3>(1);
+        _stmFramePool.Add(created);
+        poolIndex++;
+        return created;
+    }
+
     /// <summary>
     /// オブジェクトコントローラーの設定とターゲット一覧から焦点データリストを生成します。
     /// </summary>
@@ -18,54 +58,90 @@ public static class HAP_ObjectFociGenerator
         Vector3 offset)
     {
         var result = new List<HAP_FociGenerator.ClusterFociData>();
-        if (controller == null) return result;
+        GenerateInto(controller, defaultIntensityPascal, offset, result);
+        return result;
+    }
 
-        bool useCustomCycle = controller.autdController != null 
+    /// <summary>
+    /// オブジェクトコントローラーの設定とターゲット一覧から焦点データを生成し、指定リストへ GC アロケーションなしで格納します。
+    /// </summary>
+    public static bool GenerateInto(
+        HAP_BaseObjectHapticsController controller,
+        float defaultIntensityPascal,
+        Vector3 offset,
+        List<HAP_FociGenerator.ClusterFociData> destination)
+    {
+        destination.Clear();
+        if (controller == null) return false;
+
+        List<HapticsTargetInfo> targetInfos = controller.TargetInfos;
+        if (targetInfos == null || targetInfos.Count == 0) return false;
+
+        IReadOnlyList<TrackedCluster>? clusters = null;
+        bool includePrecision = true;
+        if (controller.onlyTargetHandContact)
+        {
+            clusters = HAP_TargetContactEvaluator.GetTrackedClusters(controller);
+            if (clusters == null || clusters.Count == 0)
+            {
+                return false;
+            }
+            includePrecision = HAP_TargetContactEvaluator.ShouldCheckPrecision(controller);
+        }
+
+        bool useCustomCycle = controller.autdController != null
             && (controller.stmMode == HapticsSTMMode.FociSTM || (controller.stmMode == HapticsSTMMode.GainSTM && controller.trackMode == HapticsTrackMode.Sequential));
 
         if (useCustomCycle)
         {
-            var activeCandidates = new List<HapticsTargetInfo>();
-            foreach (var info in controller.TargetInfos)
+            _activeCandidatesBuffer.Clear();
+            for (int i = 0; i < targetInfos.Count; i++)
             {
-                if (info.Transform != null && controller.IsTargetActive(info))
+                HapticsTargetInfo info = targetInfos[i];
+                if (info.Transform != null && HAP_TargetContactEvaluator.IsTargetActive(controller, info, clusters, includePrecision))
                 {
-                    activeCandidates.Add(info);
+                    _activeCandidatesBuffer.Add(info);
                 }
             }
 
-            if (activeCandidates.Count > 0)
+            if (_activeCandidatesBuffer.Count > 0)
             {
+                HapticsTargetInfo first = _activeCandidatesBuffer[0];
                 TrackedCluster dummyCluster = new TrackedCluster
                 {
-                    Centroid = activeCandidates[0].Transform.position,
-                    Normal = activeCandidates[0].TouchDirection.normalized,
+                    Centroid = first.Transform.position,
+                    Normal = first.TouchDirection.normalized,
                     Force = 1.0f,
                     IsAlive = true
                 };
 
-                var fociData = new HAP_FociGenerator.ClusterFociData(dummyCluster);
+                HAP_FociGenerator.ClusterFociData fociData = AcquireClusterData(
+                    0,
+                    dummyCluster,
+                    controller.stmMode == HapticsSTMMode.GainSTM,
+                    controller.sequentialSTMFrequency);
                 fociData.UseSTM = true;
-                fociData.IsGainSTM = (controller.stmMode == HapticsSTMMode.GainSTM);
-                fociData.STMFrequency = controller.sequentialSTMFrequency;
 
-                foreach (var info in activeCandidates)
+                int stmFramePoolIdx = 0;
+                for (int i = 0; i < _activeCandidatesBuffer.Count; i++)
                 {
-                    Vector3 pos = info.Transform.position;
-                    fociData.STMFrames.Add(new List<Vector3> { 
-                        new Vector3(pos.x + offset.x, pos.y + offset.y, pos.z + offset.z) 
-                    });
+                    Vector3 pos = _activeCandidatesBuffer[i].Transform.position;
+                    List<Vector3> frame = AcquireStmFrame(ref stmFramePoolIdx);
+                    frame.Add(new Vector3(pos.x + offset.x, pos.y + offset.y, pos.z + offset.z));
+                    fociData.STMFrames.Add(frame);
                 }
-                
-                result.Add(fociData);
+
+                destination.Add(fociData);
             }
         }
         else
         {
-            foreach (var info in controller.TargetInfos)
+            int clusterPoolIdx = 0;
+            for (int i = 0; i < targetInfos.Count; i++)
             {
+                HapticsTargetInfo info = targetInfos[i];
                 if (info.Transform == null) continue;
-                if (!controller.IsTargetActive(info)) continue;
+                if (!HAP_TargetContactEvaluator.IsTargetActive(controller, info, clusters, includePrecision)) continue;
 
                 Vector3 pos = info.Transform.position;
                 TrackedCluster dummyCluster = new TrackedCluster
@@ -76,14 +152,17 @@ public static class HAP_ObjectFociGenerator
                     IsAlive = true
                 };
 
-                var fociData = new HAP_FociGenerator.ClusterFociData(dummyCluster);
-
+                HAP_FociGenerator.ClusterFociData fociData = AcquireClusterData(
+                    clusterPoolIdx++,
+                    dummyCluster,
+                    false,
+                    controller.sequentialSTMFrequency);
                 fociData.SequentialFoci.Add(new HAP_FocusPoint(pos + offset, defaultIntensityPascal));
 
-                result.Add(fociData);
+                destination.Add(fociData);
             }
         }
 
-        return result;
+        return destination.Count > 0;
     }
 }

@@ -40,6 +40,28 @@ namespace Features.Haptics.Backends.Current
         }
 
         /// <summary>
+        /// 今フレームで焦点構築および送信処理を受け付けられるかを事前判定します。
+        /// </summary>
+        public bool CanAcceptFociSend(bool synchronousSend)
+        {
+            if (synchronousSend) return true;
+
+            if (_sendLock.CurrentCount == 0)
+            {
+                _diagnostics.RecordSkippedLock();
+                return false;
+            }
+
+            if (!_diagnostics.IsSendSlotReady(MinFociSendIntervalMs))
+            {
+                _diagnostics.RecordThrottled();
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// 焦点群を同期または非同期モードで AUTD3 デバイスへ送信します。
         /// </summary>
         public void SendFoci(

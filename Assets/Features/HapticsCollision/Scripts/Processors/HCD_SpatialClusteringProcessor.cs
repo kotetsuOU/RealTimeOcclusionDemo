@@ -60,6 +60,18 @@ public class HCD_SpatialClusteringProcessor : IHCD_Processor
     private const int STRIDE = 60;
     private const int STRIDE_PRECISION = 216;
 
+    private static readonly int _clusterBufferId = Shader.PropertyToID("ClusterBuffer");
+    private static readonly int _precisionBufferId = Shader.PropertyToID("PrecisionBuffer");
+    private static readonly int _collisionBufferId = Shader.PropertyToID("CollisionBuffer");
+    private static readonly int _maxClustersId = Shader.PropertyToID("MaxClusters");
+    private static readonly int _pointsCountId = Shader.PropertyToID("PointsCount");
+    private static readonly int _cellSizeId = Shader.PropertyToID("CellSize");
+    private static readonly int _aggregationModeId = Shader.PropertyToID("AggregationMode");
+    private static readonly int _positionSourceId = Shader.PropertyToID("PositionSource");
+    private static readonly int _surfaceDistanceThresholdId = Shader.PropertyToID("SurfaceDistanceThreshold");
+    private static readonly int _distanceWeightPowerId = Shader.PropertyToID("DistanceWeightPower");
+    private static readonly int _randomSeedId = Shader.PropertyToID("RandomSeed");
+
     public void Setup(HCD_Pipeline pipeline)
     {
         _pipeline = pipeline;
@@ -94,40 +106,40 @@ public class HCD_SpatialClusteringProcessor : IHCD_Processor
             : 0.01f;
 
         int clearGroups = Mathf.CeilToInt(maxClusters / 256.0f);
-        clusteringComputeShader.SetBuffer(_kernelClear, "ClusterBuffer", _clusterBuffer);
-        clusteringComputeShader.SetInt("MaxClusters", maxClusters);
+        clusteringComputeShader.SetBuffer(_kernelClear, _clusterBufferId, _clusterBuffer);
+        clusteringComputeShader.SetInt(_maxClustersId, maxClusters);
         clusteringComputeShader.Dispatch(_kernelClear, clearGroups, 1, 1);
 
         if (precisionMode)
         {
-            clusteringComputeShader.SetBuffer(_kernelClearCovariance, "PrecisionBuffer", _precisionBuffer);
-            clusteringComputeShader.SetInt("MaxClusters", maxClusters);
+            clusteringComputeShader.SetBuffer(_kernelClearCovariance, _precisionBufferId, _precisionBuffer);
+            clusteringComputeShader.SetInt(_maxClustersId, maxClusters);
             clusteringComputeShader.Dispatch(_kernelClearCovariance, clearGroups, 1, 1);
         }
 
         int accGroups = Mathf.CeilToInt(pointCount / 256.0f);
-        clusteringComputeShader.SetBuffer(_kernelAccumulate, "CollisionBuffer", collisionBuffer);
-        clusteringComputeShader.SetBuffer(_kernelAccumulate, "ClusterBuffer", _clusterBuffer);
-        clusteringComputeShader.SetInt("PointsCount", pointCount);
-        clusteringComputeShader.SetInt("MaxClusters", maxClusters);
-        clusteringComputeShader.SetFloat("CellSize", cellSize);
+        clusteringComputeShader.SetBuffer(_kernelAccumulate, _collisionBufferId, collisionBuffer);
+        clusteringComputeShader.SetBuffer(_kernelAccumulate, _clusterBufferId, _clusterBuffer);
+        clusteringComputeShader.SetInt(_pointsCountId, pointCount);
+        clusteringComputeShader.SetInt(_maxClustersId, maxClusters);
+        clusteringComputeShader.SetFloat(_cellSizeId, cellSize);
 
-        clusteringComputeShader.SetInt("AggregationMode", (int)aggregationMode);
-        clusteringComputeShader.SetInt("PositionSource", (int)positionSource);
-        clusteringComputeShader.SetFloat("SurfaceDistanceThreshold", surfaceThresh);
-        clusteringComputeShader.SetFloat("DistanceWeightPower", distanceWeightPower);
+        clusteringComputeShader.SetInt(_aggregationModeId, (int)aggregationMode);
+        clusteringComputeShader.SetInt(_positionSourceId, (int)positionSource);
+        clusteringComputeShader.SetFloat(_surfaceDistanceThresholdId, surfaceThresh);
+        clusteringComputeShader.SetFloat(_distanceWeightPowerId, distanceWeightPower);
 
         clusteringComputeShader.Dispatch(_kernelAccumulate, accGroups, 1, 1);
 
         if (precisionMode)
         {
-            clusteringComputeShader.SetBuffer(_kernelAccumulateCovariance, "CollisionBuffer", collisionBuffer);
-            clusteringComputeShader.SetBuffer(_kernelAccumulateCovariance, "ClusterBuffer", _clusterBuffer);
-            clusteringComputeShader.SetBuffer(_kernelAccumulateCovariance, "PrecisionBuffer", _precisionBuffer);
-            clusteringComputeShader.SetInt("PointsCount", pointCount);
-            clusteringComputeShader.SetFloat("CellSize", cellSize);
-            clusteringComputeShader.SetInt("PositionSource", (int)positionSource);
-            clusteringComputeShader.SetInt("RandomSeed", (int)(Time.time * 1000) ^ Time.frameCount);
+            clusteringComputeShader.SetBuffer(_kernelAccumulateCovariance, _collisionBufferId, collisionBuffer);
+            clusteringComputeShader.SetBuffer(_kernelAccumulateCovariance, _clusterBufferId, _clusterBuffer);
+            clusteringComputeShader.SetBuffer(_kernelAccumulateCovariance, _precisionBufferId, _precisionBuffer);
+            clusteringComputeShader.SetInt(_pointsCountId, pointCount);
+            clusteringComputeShader.SetFloat(_cellSizeId, cellSize);
+            clusteringComputeShader.SetInt(_positionSourceId, (int)positionSource);
+            clusteringComputeShader.SetInt(_randomSeedId, (int)(Time.time * 1000) ^ Time.frameCount);
             clusteringComputeShader.Dispatch(_kernelAccumulateCovariance, accGroups, 1, 1);
         }
 

@@ -47,13 +47,9 @@ namespace Features.Haptics.Processors
                 {
                     int validIdx = Mathf.Clamp(activeControllerIndex, 0, objectControllers.Count - 1);
                     var activeCtrl = objectControllers[validIdx];
-                    if (activeCtrl != null && activeCtrl.enabled && !activeCtrl.experimentStimulusSuppressed && activeCtrl.HasActiveTargets())
+                    if (activeCtrl != null && activeCtrl.enabled && !activeCtrl.experimentStimulusSuppressed)
                     {
-                        var foci = activeCtrl.GetHapticsTargets(focusIntensityPascal, offset);
-                        for (int i = 0; i < foci.Count; i++)
-                        {
-                            _objectFociBuffer.Add(foci[i]);
-                        }
+                        activeCtrl.CollectHapticsTargets(focusIntensityPascal, offset, _objectFociBuffer);
                     }
                 }
                 return _objectFociBuffer.Count > 0;

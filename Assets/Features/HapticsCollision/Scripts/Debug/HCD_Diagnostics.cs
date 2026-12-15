@@ -103,7 +103,7 @@ namespace Features.HapticsCollision.Debug
                 $"  TargetTransform    : {meshBaker.TargetTransform?.name} (pos={meshBaker.TargetTransform?.position})\n" +
                 $"  Registered Filters : {registeredFiltersCount}\n" +
                 $"  Combined Instances  : {meshBaker.ValidInstanceCount}\n" +
-                $"  Vertices / Triangles: {meshBaker.Vertices?.Length ?? 0} / {meshBaker.TrianglesCount}\n" +
+                $"  Vertices / Triangles: {meshBaker.VerticesCount} / {meshBaker.TrianglesCount}\n" +
                 $"  World Bounds        : min={bounds.min:F3} max={bounds.max:F3} size={bounds.size:F3}\n" +
                 $"  Grid Cell Size      : {gridBuilder.CellSize:F4}  (16x16x16 grid, 127 tris/cell max)\n" +
                 $"  Total Padding       : {gridBuilder.TotalPadding:F4}m  (thresh={maxThresh:F4})\n" +

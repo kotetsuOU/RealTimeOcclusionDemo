@@ -108,7 +108,10 @@ internal class PCDComputePassBuilder
                 outHandles.neighborhoodMap = renderGraph.ImportTexture(resources.NeighborhoodMap);
             }
 
-            outHandles.neighborCountMap = renderGraph.ImportTexture(resources.NeighborCountMap);
+            if (settings.recordNeighborCountMap)
+            {
+                outHandles.neighborCountMap = renderGraph.ImportTexture(resources.NeighborCountMap);
+            }
 
             if (settings.recordOcclusionDebugMap || settings.recordPixelTagMap)
             {

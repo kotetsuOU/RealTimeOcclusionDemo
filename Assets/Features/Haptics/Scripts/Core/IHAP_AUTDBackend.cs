@@ -53,6 +53,11 @@ namespace Features.Haptics.Core
         void ApplyTemperature(float temperature);
 
         /// <summary>
+        /// 非同期送信のタイミング・ロック状態を事前判定し、今フレームで焦点データの構築・送信を受け付けられるかを返します。
+        /// </summary>
+        bool CanAcceptFociSend(bool synchronousSend);
+
+        /// <summary>
         /// 計算済みの焦点データ群を各デバイスへ送信します。
         /// </summary>
         void SendFoci(

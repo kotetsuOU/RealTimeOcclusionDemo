@@ -59,7 +59,7 @@ public class HCD_DistanceProcessor : IHCD_Processor
         public float backfaceDistanceThreshold => distanceMode == DistanceMode.ViewDirection ? visibleBackfaceDistanceThreshold : meshBackfaceDistanceThreshold;
 
         public Bounds MeshBounds => _meshBaker.MeshBounds;
-        public int BakedVerticesCount => _meshBaker.Vertices?.Length ?? 0;
+        public int BakedVerticesCount => _meshBaker.VerticesCount;
         public int BakedTrianglesCount => _meshBaker.TrianglesCount;
         public Transform TargetTransform => _meshBaker.TargetTransform;
 
@@ -81,6 +81,39 @@ public class HCD_DistanceProcessor : IHCD_Processor
         private readonly System.Collections.Generic.List<Vector3> _targetPosScratch = new System.Collections.Generic.List<Vector3>();
 
         private const int STRIDE = 44;
+
+        private static readonly int _pointCloudBufferId = Shader.PropertyToID("PointCloudBuffer");
+        private static readonly int _resultBufferId = Shader.PropertyToID("ResultBuffer");
+        private static readonly int _targetPositionsBufferId = Shader.PropertyToID("TargetPositionsBuffer");
+        private static readonly int _targetPositionsCountId = Shader.PropertyToID("TargetPositionsCount");
+        private static readonly int _pointsCountId = Shader.PropertyToID("PointsCount");
+        private static readonly int _targetPositionId = Shader.PropertyToID("TargetPosition");
+        private static readonly int _surfaceDistanceThresholdId = Shader.PropertyToID("SurfaceDistanceThreshold");
+        private static readonly int _backfaceDistanceThresholdId = Shader.PropertyToID("BackfaceDistanceThreshold");
+        private static readonly int _visibleSurfaceDistanceThresholdId = Shader.PropertyToID("VisibleSurfaceDistanceThreshold");
+        private static readonly int _visibleBackfaceDistanceThresholdId = Shader.PropertyToID("VisibleBackfaceDistanceThreshold");
+        private static readonly int _occludedSurfaceDistanceThresholdId = Shader.PropertyToID("OccludedSurfaceDistanceThreshold");
+        private static readonly int _occludedBackfaceDistanceThresholdId = Shader.PropertyToID("OccludedBackfaceDistanceThreshold");
+        private static readonly int _distanceModeId = Shader.PropertyToID("DistanceMode");
+        private static readonly int _cameraPositionId = Shader.PropertyToID("CameraPosition");
+        private static readonly int _worldToTargetMatrixId = Shader.PropertyToID("WorldToTargetMatrix");
+        private static readonly int _footPlaneBoundsMinId = Shader.PropertyToID("FootPlaneBoundsMin");
+        private static readonly int _footPlaneBoundsMaxId = Shader.PropertyToID("FootPlaneBoundsMax");
+        private static readonly int _footPlaneRefYId = Shader.PropertyToID("FootPlaneRefY");
+        private static readonly int _footPlaneDepthThresholdId = Shader.PropertyToID("FootPlaneDepthThreshold");
+        private static readonly int _footPlaneUpperMarginId = Shader.PropertyToID("FootPlaneUpperMargin");
+        private static readonly int _footPlaneNormalId = Shader.PropertyToID("FootPlaneNormal");
+        private static readonly int _meshVerticesBufferId = Shader.PropertyToID("MeshVerticesBuffer");
+        private static readonly int _meshNormalsBufferId = Shader.PropertyToID("MeshNormalsBuffer");
+        private static readonly int _meshIndicesBufferId = Shader.PropertyToID("MeshIndicesBuffer");
+        private static readonly int _gridBufferId = Shader.PropertyToID("GridBuffer");
+        private static readonly int _meshTrianglesCountId = Shader.PropertyToID("MeshTrianglesCount");
+        private static readonly int _localToWorldMatrixId = Shader.PropertyToID("LocalToWorldMatrix");
+        private static readonly int _meshBoundsMinId = Shader.PropertyToID("MeshBoundsMin");
+        private static readonly int _meshBoundsMaxId = Shader.PropertyToID("MeshBoundsMax");
+        private static readonly int _gridBoundsMinId = Shader.PropertyToID("GridBoundsMin");
+        private static readonly int _gridCellSizeId = Shader.PropertyToID("GridCellSize");
+        private static readonly int _gridResolutionId = Shader.PropertyToID("GridResolution");
 
         public void Setup(HCD_Pipeline pipeline)
         {
@@ -156,20 +189,20 @@ public class HCD_DistanceProcessor : IHCD_Processor
 
             _targetPositionsBuffer.SetData(_targetPosScratch);
 
-            collisionComputeShader.SetBuffer(_kernelTransform, "PointCloudBuffer", pointCloudBuffer);
-            collisionComputeShader.SetBuffer(_kernelTransform, "ResultBuffer", _resultBuffer);
-            collisionComputeShader.SetBuffer(_kernelTransform, "TargetPositionsBuffer", _targetPositionsBuffer);
-            collisionComputeShader.SetInt("TargetPositionsCount", _targetPosScratch.Count);
-            collisionComputeShader.SetInt("PointsCount", pointCount);
-            collisionComputeShader.SetVector("TargetPosition", _targetPosScratch[0]);
-            collisionComputeShader.SetFloat("SurfaceDistanceThreshold", surfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("BackfaceDistanceThreshold", backfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("VisibleSurfaceDistanceThreshold", visibleSurfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("VisibleBackfaceDistanceThreshold", visibleBackfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("OccludedSurfaceDistanceThreshold", occludedSurfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("OccludedBackfaceDistanceThreshold", occludedBackfaceDistanceThreshold);
-            collisionComputeShader.SetInt("DistanceMode", (int)distanceMode);
-            collisionComputeShader.SetVector("CameraPosition", cameraPos);
+            collisionComputeShader.SetBuffer(_kernelTransform, _pointCloudBufferId, pointCloudBuffer);
+            collisionComputeShader.SetBuffer(_kernelTransform, _resultBufferId, _resultBuffer);
+            collisionComputeShader.SetBuffer(_kernelTransform, _targetPositionsBufferId, _targetPositionsBuffer);
+            collisionComputeShader.SetInt(_targetPositionsCountId, _targetPosScratch.Count);
+            collisionComputeShader.SetInt(_pointsCountId, pointCount);
+            collisionComputeShader.SetVector(_targetPositionId, _targetPosScratch[0]);
+            collisionComputeShader.SetFloat(_surfaceDistanceThresholdId, surfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_backfaceDistanceThresholdId, backfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_visibleSurfaceDistanceThresholdId, visibleSurfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_visibleBackfaceDistanceThresholdId, visibleBackfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_occludedSurfaceDistanceThresholdId, occludedSurfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_occludedBackfaceDistanceThresholdId, occludedBackfaceDistanceThreshold);
+            collisionComputeShader.SetInt(_distanceModeId, (int)distanceMode);
+            collisionComputeShader.SetVector(_cameraPositionId, cameraPos);
 
             int threadGroups = Mathf.CeilToInt(pointCount / 256.0f);
             collisionComputeShader.Dispatch(_kernelTransform, threadGroups, 1, 1);
@@ -179,17 +212,17 @@ public class HCD_DistanceProcessor : IHCD_Processor
         {
             if (footPlaneTarget == null) return;
 
-            collisionComputeShader.SetBuffer(_kernelFootPlane, "PointCloudBuffer", pointCloudBuffer);
-            collisionComputeShader.SetBuffer(_kernelFootPlane, "ResultBuffer", _resultBuffer);
+            collisionComputeShader.SetBuffer(_kernelFootPlane, _pointCloudBufferId, pointCloudBuffer);
+            collisionComputeShader.SetBuffer(_kernelFootPlane, _resultBufferId, _resultBuffer);
 
-            collisionComputeShader.SetInt("PointsCount", pointCount);
-            collisionComputeShader.SetMatrix("WorldToTargetMatrix", footPlaneTarget.worldToLocalMatrix);
-            collisionComputeShader.SetVector("FootPlaneBoundsMin", footPlaneBoundsMin);
-            collisionComputeShader.SetVector("FootPlaneBoundsMax", footPlaneBoundsMax);
-            collisionComputeShader.SetFloat("FootPlaneRefY", footPlaneRefY);
-            collisionComputeShader.SetFloat("FootPlaneDepthThreshold", footPlaneDepthThreshold);
-            collisionComputeShader.SetFloat("FootPlaneUpperMargin", footPlaneUpperMargin);
-            collisionComputeShader.SetVector("FootPlaneNormal", footPlaneNormal);
+            collisionComputeShader.SetInt(_pointsCountId, pointCount);
+            collisionComputeShader.SetMatrix(_worldToTargetMatrixId, footPlaneTarget.worldToLocalMatrix);
+            collisionComputeShader.SetVector(_footPlaneBoundsMinId, footPlaneBoundsMin);
+            collisionComputeShader.SetVector(_footPlaneBoundsMaxId, footPlaneBoundsMax);
+            collisionComputeShader.SetFloat(_footPlaneRefYId, footPlaneRefY);
+            collisionComputeShader.SetFloat(_footPlaneDepthThresholdId, footPlaneDepthThreshold);
+            collisionComputeShader.SetFloat(_footPlaneUpperMarginId, footPlaneUpperMargin);
+            collisionComputeShader.SetVector(_footPlaneNormalId, footPlaneNormal);
 
             int threadGroups = Mathf.CeilToInt(pointCount / 256.0f);
             collisionComputeShader.Dispatch(_kernelFootPlane, threadGroups, 1, 1);
@@ -208,42 +241,44 @@ public class HCD_DistanceProcessor : IHCD_Processor
                 collisionComputeShader,
                 _kernelClearGrid,
                 _kernelBuildGrid,
-                _meshBaker.Vertices,
-                _meshBaker.Normals,
-                _meshBaker.Triangles,
+                _meshBaker.VerticesList,
+                _meshBaker.NormalsList,
+                _meshBaker.TrianglesList,
+                _meshBaker.VerticesDirty,
+                _meshBaker.IndicesDirty,
                 _meshBaker.MeshBounds,
                 _meshBaker.TargetTransform,
                 maxThresh);
 
-            collisionComputeShader.SetBuffer(_kernelMesh, "PointCloudBuffer", pointCloudBuffer);
-            collisionComputeShader.SetBuffer(_kernelMesh, "ResultBuffer", _resultBuffer);
-            collisionComputeShader.SetBuffer(_kernelMesh, "MeshVerticesBuffer", _gridBuilder.MeshVerticesBuffer);
-            collisionComputeShader.SetBuffer(_kernelMesh, "MeshNormalsBuffer", _gridBuilder.MeshNormalsBuffer);
-            collisionComputeShader.SetBuffer(_kernelMesh, "MeshIndicesBuffer", _gridBuilder.MeshIndicesBuffer);
-            collisionComputeShader.SetBuffer(_kernelMesh, "GridBuffer", _gridBuilder.GridBuffer);
+            collisionComputeShader.SetBuffer(_kernelMesh, _pointCloudBufferId, pointCloudBuffer);
+            collisionComputeShader.SetBuffer(_kernelMesh, _resultBufferId, _resultBuffer);
+            collisionComputeShader.SetBuffer(_kernelMesh, _meshVerticesBufferId, _gridBuilder.MeshVerticesBuffer);
+            collisionComputeShader.SetBuffer(_kernelMesh, _meshNormalsBufferId, _gridBuilder.MeshNormalsBuffer);
+            collisionComputeShader.SetBuffer(_kernelMesh, _meshIndicesBufferId, _gridBuilder.MeshIndicesBuffer);
+            collisionComputeShader.SetBuffer(_kernelMesh, _gridBufferId, _gridBuilder.GridBuffer);
 
-            collisionComputeShader.SetInt("PointsCount", pointCount);
-            collisionComputeShader.SetInt("MeshTrianglesCount", _meshBaker.TrianglesCount);
-            collisionComputeShader.SetMatrix("LocalToWorldMatrix", _meshBaker.TargetTransform.localToWorldMatrix);
+            collisionComputeShader.SetInt(_pointsCountId, pointCount);
+            collisionComputeShader.SetInt(_meshTrianglesCountId, _meshBaker.TrianglesCount);
+            collisionComputeShader.SetMatrix(_localToWorldMatrixId, _meshBaker.TargetTransform.localToWorldMatrix);
 
             float totalPadding = _gridBuilder.TotalPadding;
             Bounds bounds = _meshBaker.MeshBounds;
 
-            collisionComputeShader.SetVector("MeshBoundsMin", bounds.min - new Vector3(totalPadding, totalPadding, totalPadding));
-            collisionComputeShader.SetVector("MeshBoundsMax", bounds.max + new Vector3(totalPadding, totalPadding, totalPadding));
+            collisionComputeShader.SetVector(_meshBoundsMinId, bounds.min - new Vector3(totalPadding, totalPadding, totalPadding));
+            collisionComputeShader.SetVector(_meshBoundsMaxId, bounds.max + new Vector3(totalPadding, totalPadding, totalPadding));
             
-            collisionComputeShader.SetVector("GridBoundsMin", _gridBuilder.GridMin);
-            collisionComputeShader.SetVector("GridCellSize", _gridBuilder.CellSize);
-            collisionComputeShader.SetInts("GridResolution", _gridBuilder.GridResolution);
+            collisionComputeShader.SetVector(_gridBoundsMinId, _gridBuilder.GridMin);
+            collisionComputeShader.SetVector(_gridCellSizeId, _gridBuilder.CellSize);
+            collisionComputeShader.SetInts(_gridResolutionId, _gridBuilder.GridResolution);
             
-            collisionComputeShader.SetFloat("SurfaceDistanceThreshold", surfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("BackfaceDistanceThreshold", backfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("VisibleSurfaceDistanceThreshold", visibleSurfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("VisibleBackfaceDistanceThreshold", visibleBackfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("OccludedSurfaceDistanceThreshold", occludedSurfaceDistanceThreshold);
-            collisionComputeShader.SetFloat("OccludedBackfaceDistanceThreshold", occludedBackfaceDistanceThreshold);
-            collisionComputeShader.SetInt("DistanceMode", (int)distanceMode);
-            collisionComputeShader.SetVector("CameraPosition", cameraPos);
+            collisionComputeShader.SetFloat(_surfaceDistanceThresholdId, surfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_backfaceDistanceThresholdId, backfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_visibleSurfaceDistanceThresholdId, visibleSurfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_visibleBackfaceDistanceThresholdId, visibleBackfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_occludedSurfaceDistanceThresholdId, occludedSurfaceDistanceThreshold);
+            collisionComputeShader.SetFloat(_occludedBackfaceDistanceThresholdId, occludedBackfaceDistanceThreshold);
+            collisionComputeShader.SetInt(_distanceModeId, (int)distanceMode);
+            collisionComputeShader.SetVector(_cameraPositionId, cameraPos);
 
             bool shouldLogDiag = _diagnostics.PrepareMeshDiagnostics(collisionComputeShader, _kernelMesh, _pipeline);
 

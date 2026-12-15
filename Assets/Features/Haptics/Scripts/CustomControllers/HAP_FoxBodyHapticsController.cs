@@ -67,6 +67,8 @@ public class HAP_FoxBodyHapticsController : HAP_BaseObjectHapticsController
     [Tooltip("ターゲット部位（頭部・耳）が超音波照射を受ける表面の法線向き（デフォルト: Vector3.up）。\n最適デバイス判定（方向グルーピング）では、この逆ベクトル (-TouchDirection) と AUTD 照射向きの角度が比較されます。")]
     public Vector3 headTargetTouchDirection = Vector3.up;
 
+    private readonly List<HapticsTargetInfo> _targetInfosBuffer = new List<HapticsTargetInfo>(8);
+
     /// <summary>
     /// 部位ごとの有効な接触判定しきい値を返します。個別設定が無効または未設定(&lt;=0)の場合は共通値を返します。
     /// </summary>
@@ -81,18 +83,21 @@ public class HAP_FoxBodyHapticsController : HAP_BaseObjectHapticsController
     {
         get
         {
-            var list = new List<HapticsTargetInfo>(8);
-            AddTargetIfValid(list, "Head", headBone, enableHead, true, false, headTargetTouchDirection, headContactThreshold);
-            AddTargetIfValid(list, "Left Ear", leftEarBone, enableLeftEar, true, false, headTargetTouchDirection, leftEarContactThreshold);
-            AddTargetIfValid(list, "Right Ear", rightEarBone, enableRightEar, true, false, headTargetTouchDirection, rightEarContactThreshold);
-            AddTargetIfValid(list, "Front Left", frontLeftFoot, enableFrontLeft, false, true, footTargetTouchDirection, frontLeftContactThreshold);
-            AddTargetIfValid(list, "Front Right", frontRightFoot, enableFrontRight, false, true, footTargetTouchDirection, frontRightContactThreshold);
-            AddTargetIfValid(list, "Back Right", backRightFoot, enableBackRight, false, true, footTargetTouchDirection, backRightContactThreshold);
-            AddTargetIfValid(list, "Back Left", backLeftFoot, enableBackLeft, false, true, footTargetTouchDirection, backLeftContactThreshold);
-            AddTargetIfValid(list, "Tail", tailBone, enableTail, true, false, footTargetTouchDirection, tailContactThreshold);
-            return list;
+            _targetInfosBuffer.Clear();
+            AddTargetIfValid(_targetInfosBuffer, "Head", headBone, enableHead, true, false, headTargetTouchDirection, headContactThreshold);
+            AddTargetIfValid(_targetInfosBuffer, "Left Ear", leftEarBone, enableLeftEar, true, false, headTargetTouchDirection, leftEarContactThreshold);
+            AddTargetIfValid(_targetInfosBuffer, "Right Ear", rightEarBone, enableRightEar, true, false, headTargetTouchDirection, rightEarContactThreshold);
+            AddTargetIfValid(_targetInfosBuffer, "Front Left", frontLeftFoot, enableFrontLeft, false, true, footTargetTouchDirection, frontLeftContactThreshold);
+            AddTargetIfValid(_targetInfosBuffer, "Front Right", frontRightFoot, enableFrontRight, false, true, footTargetTouchDirection, frontRightContactThreshold);
+            AddTargetIfValid(_targetInfosBuffer, "Back Right", backRightFoot, enableBackRight, false, true, footTargetTouchDirection, backRightContactThreshold);
+            AddTargetIfValid(_targetInfosBuffer, "Back Left", backLeftFoot, enableBackLeft, false, true, footTargetTouchDirection, backLeftContactThreshold);
+            AddTargetIfValid(_targetInfosBuffer, "Tail", tailBone, enableTail, true, false, footTargetTouchDirection, tailContactThreshold);
+            return _targetInfosBuffer;
         }
     }
+
+    public override bool CollectHapticsTargets(float defaultIntensityPascal, Vector3 offset, List<HAP_FociGenerator.ClusterFociData> destination)
+        => HAP_ObjectFociGenerator.GenerateInto(this, defaultIntensityPascal, offset, destination);
 
     private void AddTargetIfValid(
         List<HapticsTargetInfo> list,

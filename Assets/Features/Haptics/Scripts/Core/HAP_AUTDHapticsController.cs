@@ -210,6 +210,12 @@ public class HAP_AUTDHapticsController : MonoBehaviour, IAppLoggable, ISerializa
     /// </summary>
     private void UpdateHaptics()
     {
+        // 非同期送信かつスロットル／送信中期間の場合はターゲット収集・焦点生成ごとスキップ
+        if (!profilingConfig.synchronousSend && hardwareController.Backend != null && !hardwareController.Backend.CanAcceptFociSend(false))
+        {
+            return;
+        }
+
         Vector3 currentOffset = offset;
         HAP_DebugFocusConfig? activeDebugFocus = (!bypassHaptics && debugFocusConfig.enableDebugFocus)
             ? debugFocusConfig

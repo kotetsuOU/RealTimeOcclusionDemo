@@ -34,16 +34,19 @@ public class HAP_HapticsIllusionCustomController : HAP_BaseObjectHapticsControll
         }
     };
 
+    private readonly List<HapticsTargetInfo> _targetInfosBuffer = new List<HapticsTargetInfo>(4);
+
     public override List<HapticsTargetInfo> TargetInfos
     {
         get
         {
-            var list = new List<HapticsTargetInfo>(focusConfigs.Count);
-            foreach (var cfg in focusConfigs)
+            _targetInfosBuffer.Clear();
+            for (int i = 0; i < focusConfigs.Count; i++)
             {
+                var cfg = focusConfigs[i];
                 if (cfg.targetTransform != null)
                 {
-                    list.Add(new HapticsTargetInfo
+                    _targetInfosBuffer.Add(new HapticsTargetInfo
                     {
                         Name = cfg.focusName,
                         Transform = cfg.targetTransform,
@@ -53,14 +56,15 @@ public class HAP_HapticsIllusionCustomController : HAP_BaseObjectHapticsControll
                     });
                 }
             }
-            return list;
+            return _targetInfosBuffer;
         }
     }
 
     public override bool HasActiveTargets()
     {
-        foreach (var cfg in focusConfigs)
+        for (int i = 0; i < focusConfigs.Count; i++)
         {
+            var cfg = focusConfigs[i];
             if (cfg.isEnabled && cfg.targetTransform != null && cfg.targetTransform.gameObject.activeInHierarchy)
             {
                 return true;
@@ -72,15 +76,23 @@ public class HAP_HapticsIllusionCustomController : HAP_BaseObjectHapticsControll
     public override List<HAP_FociGenerator.ClusterFociData> GetHapticsTargets(float defaultIntensityPascal, Vector3 offset)
     {
         var result = new List<HAP_FociGenerator.ClusterFociData>(focusConfigs.Count);
-        foreach (var cfg in focusConfigs)
+        CollectHapticsTargets(defaultIntensityPascal, offset, result);
+        return result;
+    }
+
+    public override bool CollectHapticsTargets(float defaultIntensityPascal, Vector3 offset, List<HAP_FociGenerator.ClusterFociData> destination)
+    {
+        destination.Clear();
+        for (int i = 0; i < focusConfigs.Count; i++)
         {
+            var cfg = focusConfigs[i];
             if (!cfg.isEnabled || cfg.targetTransform == null || !cfg.targetTransform.gameObject.activeInHierarchy)
             {
                 continue;
             }
-            result.Add(HAP_IllusionFociBuilder.BuildFromTargetConfig(cfg, defaultIntensityPascal, offset));
+            destination.Add(HAP_IllusionFociBuilder.BuildFromTargetConfig(cfg, defaultIntensityPascal, offset));
         }
-        return result;
+        return destination.Count > 0;
     }
 
     protected override void OnDrawGizmos()
