@@ -58,9 +58,21 @@ namespace Features.Haptics.Backends.Current
             }
         }
 
+        private static readonly Comparison<AUTD3Device> _compareDeviceById = static (a, b) => a.ID.CompareTo(b.ID);
+
         private readonly HAP_CurrentHoloBuilder _holoBuilder = new HAP_CurrentHoloBuilder();
         private readonly HAP_CurrentSTMBuilder _stmBuilder = new HAP_CurrentSTMBuilder();
         private readonly HAP_CurrentGroupingCommandBuilder _groupingBuilder = new HAP_CurrentGroupingCommandBuilder();
+
+        // 毎フレームの ToList() / OrderBy() / デリゲート確保を抑止する再利用バッファ
+        private readonly List<HAP_FociGenerator.ClusterFociData> _clusterListBuffer = new List<HAP_FociGenerator.ClusterFociData>();
+        private readonly List<AUTD3Device> _orderedDevicesBuffer = new List<AUTD3Device>();
+        private readonly HAP_CurrentGroupingCommandBuilder.SingleGroupBuildFunc _buildSingleGroupDelegate;
+
+        public HAP_CurrentPatternBuilder()
+        {
+            _buildSingleGroupDelegate = BuildSingleGroupCommand;
+        }
 
         /// <summary>
         /// 焦点クラスタデータ群からホログラフィパターンまたは STM コマンドを計算して返します。
@@ -78,15 +90,26 @@ namespace Features.Haptics.Backends.Current
             HAP_AUTDDebugDisabler? debugDisabler = null,
             uint gspatRepeat = 20)
         {
-            var clusterList = clusterData.ToList();
-            Length wavelength = Pattern.Wavelength(soundSpeed * m / s);
-            var orderedDevices = connectedDevices != null
-                ? connectedDevices.OrderBy(d => d.ID).ToList()
-                : new List<AUTD3Device>();
-            int deviceCount = Math.Min(geometry.NumDevices, orderedDevices.Count);
+            _clusterListBuffer.Clear();
+            for (int i = 0; i < clusterData.Count; i++)
+            {
+                _clusterListBuffer.Add(clusterData[i]);
+            }
 
-            bool hasExplicit = clusterList.Any(c =>
-                c.AssignedDeviceIndex >= 0 || (c.AssignedDeviceIndices != null && c.AssignedDeviceIndices.Count > 0));
+            Length wavelength = Pattern.Wavelength(soundSpeed * m / s);
+
+            _orderedDevicesBuffer.Clear();
+            if (connectedDevices != null)
+            {
+                for (int i = 0; i < connectedDevices.Count; i++)
+                {
+                    _orderedDevicesBuffer.Add(connectedDevices[i]);
+                }
+                _orderedDevicesBuffer.Sort(_compareDeviceById);
+            }
+
+            int deviceCount = Math.Min(geometry.NumDevices, _orderedDevicesBuffer.Count);
+            bool hasExplicit = HasExplicitDeviceAssignment(_clusterListBuffer);
 
             if (!hasExplicit && !enableDirectionalGrouping)
             {
@@ -94,8 +117,8 @@ namespace Features.Haptics.Backends.Current
                     geometry,
                     soundSpeed,
                     wavelength,
-                    clusterList,
-                    orderedDevices,
+                    _clusterListBuffer,
+                    _orderedDevicesBuffer,
                     deviceCount,
                     holoAlgorithm,
                     focusIntensityPascal,
@@ -107,8 +130,8 @@ namespace Features.Haptics.Backends.Current
                 geometry,
                 soundSpeed,
                 wavelength,
-                clusterList,
-                orderedDevices,
+                _clusterListBuffer,
+                _orderedDevicesBuffer,
                 deviceCount,
                 holoAlgorithm,
                 enableDirectionalGrouping,
@@ -116,7 +139,7 @@ namespace Features.Haptics.Backends.Current
                 focusIntensityPascal,
                 debugDisabler,
                 gspatRepeat,
-                BuildSingleGroupCommand);
+                _buildSingleGroupDelegate);
         }
 
         private BuiltCommand BuildUniformPatterns(
@@ -155,8 +178,8 @@ namespace Features.Haptics.Backends.Current
             }
 
             // FociSTM は TransducerMask を受け取らないため、一部デバイス無効時は Command.Each で Null と切り分ける
-            bool useSTM = clusterList.Any(c => c.UseSTM && c.STMFrames != null && c.STMFrames.Count > 1);
-            bool isFociStm = useSTM && !(clusterList.Any(c => c.IsGainSTM) && holoAlgorithm == HoloAlgorithm.GSPAT);
+            bool useSTM = HasStmFrames(clusterList);
+            bool isFociStm = useSTM && !(HasGainStm(clusterList) && holoAlgorithm == HoloAlgorithm.GSPAT);
             if (isFociStm)
             {
                 var owned = new List<BuiltCommand>(2);
@@ -203,13 +226,51 @@ namespace Features.Haptics.Backends.Current
             uint gspatRepeat,
             TransducerMask mask)
         {
-            bool useSTM = clusterList.Any(c => c.UseSTM && c.STMFrames != null && c.STMFrames.Count > 1);
+            bool useSTM = HasStmFrames(clusterList);
             if (useSTM)
             {
                 return _stmBuilder.Build(geometry, soundSpeed, wavelength, clusterList, holoAlgorithm, focusIntensityPascal, gspatRepeat, mask);
             }
 
             return _holoBuilder.Build(geometry, wavelength, clusterList, holoAlgorithm, focusIntensityPascal, gspatRepeat, mask);
+        }
+
+        private static bool HasExplicitDeviceAssignment(List<HAP_FociGenerator.ClusterFociData> clusterList)
+        {
+            for (int i = 0; i < clusterList.Count; i++)
+            {
+                var c = clusterList[i];
+                if (c.AssignedDeviceIndex >= 0 || (c.AssignedDeviceIndices != null && c.AssignedDeviceIndices.Count > 0))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool HasStmFrames(List<HAP_FociGenerator.ClusterFociData> clusterList)
+        {
+            for (int i = 0; i < clusterList.Count; i++)
+            {
+                var c = clusterList[i];
+                if (c.UseSTM && c.STMFrames != null && c.STMFrames.Count > 1)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool HasGainStm(List<HAP_FociGenerator.ClusterFociData> clusterList)
+        {
+            for (int i = 0; i < clusterList.Count; i++)
+            {
+                if (clusterList[i].IsGainSTM)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         internal static BuiltCommand CreateNullCommand(Geometry geometry)

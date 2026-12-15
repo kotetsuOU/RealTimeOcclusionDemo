@@ -12,6 +12,8 @@ namespace Features.Haptics.Processors
     /// </summary>
     public static class HAP_DeviceGrouping
     {
+        private static readonly List<AUTD3Device> _candidateDevsScratch = new List<AUTD3Device>();
+
         /// <summary>
         /// クラスタ群と接続デバイス群から、デバイス ID ごとの担当クラスタリストを計算します。
         /// </summary>
@@ -22,24 +24,55 @@ namespace Features.Haptics.Processors
             float directionalAngleThreshold,
             HAP_AUTDDebugDisabler? debugDisabler = null)
         {
-            var deviceAssignments = new Dictionary<int, List<HAP_FociGenerator.ClusterFociData>>();
-            foreach (var dev in connectedDevices)
+            var deviceAssignments = new Dictionary<int, List<HAP_FociGenerator.ClusterFociData>>(connectedDevices.Count);
+            CalculateAssignmentsInto(
+                clusterData,
+                connectedDevices,
+                enableDirectionalGrouping,
+                directionalAngleThreshold,
+                deviceAssignments,
+                debugDisabler);
+            return deviceAssignments;
+        }
+
+        /// <summary>
+        /// 既存の <paramref name="deviceAssignments"/> を再利用し、GC アロケーションを抑えてデバイス別クラスタ割り当てを計算します。
+        /// </summary>
+        public static void CalculateAssignmentsInto(
+            IReadOnlyList<HAP_FociGenerator.ClusterFociData> clusterData,
+            IReadOnlyList<AUTD3Device> connectedDevices,
+            bool enableDirectionalGrouping,
+            float directionalAngleThreshold,
+            Dictionary<int, List<HAP_FociGenerator.ClusterFociData>> deviceAssignments,
+            HAP_AUTDDebugDisabler? debugDisabler = null)
+        {
+            foreach (var kvp in deviceAssignments)
             {
-                deviceAssignments[dev.ID] = new List<HAP_FociGenerator.ClusterFociData>();
+                kvp.Value.Clear();
+            }
+
+            for (int i = 0; i < connectedDevices.Count; i++)
+            {
+                int devId = connectedDevices[i].ID;
+                if (!deviceAssignments.ContainsKey(devId))
+                {
+                    deviceAssignments[devId] = new List<HAP_FociGenerator.ClusterFociData>();
+                }
             }
 
             if (clusterData.Count == 0 || connectedDevices.Count == 0)
             {
-                return deviceAssignments;
+                return;
             }
 
-            foreach (var cData in clusterData)
+            for (int cIdx = 0; cIdx < clusterData.Count; cIdx++)
             {
+                HAP_FociGenerator.ClusterFociData cData = clusterData[cIdx];
                 bool hasGroupIndices = cData.AssignedDeviceIndices != null && cData.AssignedDeviceIndices.Count > 0;
                 if (cData.AssignedDeviceIndex >= 0 || hasGroupIndices)
                 {
                     // 明示的なデバイスインデックス / グループが指定されている場合
-                    var candidateDevs = new List<AUTD3Device>();
+                    _candidateDevsScratch.Clear();
                     for (int i = 0; i < connectedDevices.Count; i++)
                     {
                         var dev = connectedDevices[i];
@@ -49,21 +82,21 @@ namespace Features.Haptics.Processors
                                      (hasGroupIndices && cData.AssignedDeviceIndices != null && (cData.AssignedDeviceIndices.Contains(i) || cData.AssignedDeviceIndices.Contains(dev.ID)));
                         if (match)
                         {
-                            candidateDevs.Add(dev);
+                            _candidateDevsScratch.Add(dev);
                         }
                     }
 
-                    if (candidateDevs.Count > 0)
+                    if (_candidateDevsScratch.Count > 0)
                     {
                         if (enableDirectionalGrouping)
                         {
-                            AssignDevicesByDirection(candidateDevs, cData, directionalAngleThreshold, deviceAssignments, debugDisabler);
+                            AssignDevicesByDirection(_candidateDevsScratch, cData, directionalAngleThreshold, deviceAssignments, debugDisabler);
                         }
                         else
                         {
-                            foreach (var dev in candidateDevs)
+                            for (int i = 0; i < _candidateDevsScratch.Count; i++)
                             {
-                                deviceAssignments[dev.ID].Add(cData);
+                                deviceAssignments[_candidateDevsScratch[i].ID].Add(cData);
                             }
                         }
                     }
@@ -77,15 +110,14 @@ namespace Features.Haptics.Processors
                 }
                 else
                 {
-                    foreach (var dev in connectedDevices)
+                    for (int i = 0; i < connectedDevices.Count; i++)
                     {
+                        AUTD3Device dev = connectedDevices[i];
                         if (debugDisabler != null && debugDisabler.IsDisabled(dev.ID)) continue;
                         deviceAssignments[dev.ID].Add(cData);
                     }
                 }
             }
-
-            return deviceAssignments;
         }
 
         /// <summary>
@@ -99,8 +131,9 @@ namespace Features.Haptics.Processors
             Dictionary<int, List<HAP_FociGenerator.ClusterFociData>> deviceAssignments,
             HAP_AUTDDebugDisabler? debugDisabler)
         {
-            foreach (var dev in devices)
+            for (int i = 0; i < devices.Count; i++)
             {
+                AUTD3Device dev = devices[i];
                 if (debugDisabler != null && debugDisabler.IsDisabled(dev.ID)) continue;
 
                 Vector3 devForward = Features.Haptics.Hardware.HAP_DeviceOrientationHelper.GetAdjustedForward(dev);

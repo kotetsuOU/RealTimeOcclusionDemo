@@ -107,9 +107,9 @@ public class HCD_Pipeline : MonoBehaviour, IAppLoggable
 
         if (globalBuffer == null || pointsCount == 0) return;
 
-        foreach (var processor in _processors)
+        for (int i = 0; i < _processors.Count; i++)
         {
-            processor.Dispatch(globalBuffer, pointsCount);
+            _processors[i].Dispatch(globalBuffer, pointsCount);
         }
 
         var clusterBuffer = GetSharedBuffer(HCD_SpatialClusteringProcessor.ClusterBufferName);

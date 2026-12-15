@@ -152,6 +152,8 @@ public class HAP_AUTDHapticsController : MonoBehaviour, IAppLoggable, ISerializa
     // ─── 専任プロセッサ（責務分離: Processors） ─────────────────────────
     private readonly HAP_TargetSourceDispatcher _targetDispatcher = new HAP_TargetSourceDispatcher();
     private readonly HAP_AcousticPipelineExecutor _pipelineExecutor = new HAP_AcousticPipelineExecutor();
+    private static readonly List<TrackedCluster> _emptyClusters = new List<TrackedCluster>();
+    private static readonly List<HAP_FociGenerator.ClusterFociData> _emptyObjectFoci = new List<HAP_FociGenerator.ClusterFociData>();
 
     void Awake()
     {
@@ -214,8 +216,8 @@ public class HAP_AUTDHapticsController : MonoBehaviour, IAppLoggable, ISerializa
             : null;
 
         bool hasActiveTargets = false;
-        List<TrackedCluster> activeClusters = new List<TrackedCluster>();
-        List<HAP_FociGenerator.ClusterFociData> objectFociList = new List<HAP_FociGenerator.ClusterFociData>();
+        List<TrackedCluster> activeClusters = _emptyClusters;
+        List<HAP_FociGenerator.ClusterFociData> objectFociList = _emptyObjectFoci;
 
         if (activeDebugFocus == null)
         {

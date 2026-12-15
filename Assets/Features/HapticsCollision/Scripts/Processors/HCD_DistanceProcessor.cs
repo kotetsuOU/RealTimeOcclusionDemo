@@ -78,6 +78,7 @@ public class HCD_DistanceProcessor : IHCD_Processor
         private readonly HCD_MeshBaker _meshBaker = new HCD_MeshBaker();
         private readonly HCD_SpatialGridBuilder _gridBuilder = new HCD_SpatialGridBuilder();
         private readonly Features.HapticsCollision.Debug.HCD_Diagnostics _diagnostics = new Features.HapticsCollision.Debug.HCD_Diagnostics();
+        private readonly System.Collections.Generic.List<Vector3> _targetPosScratch = new System.Collections.Generic.List<Vector3>();
 
         private const int STRIDE = 44;
 
@@ -130,36 +131,37 @@ public class HCD_DistanceProcessor : IHCD_Processor
 
         private void DispatchTransformMode(ComputeBuffer pointCloudBuffer, int pointCount, Vector3 cameraPos)
         {
-            var targetPosList = new System.Collections.Generic.List<Vector3>();
+            _targetPosScratch.Clear();
             if (targetTransforms != null && targetTransforms.Length > 0)
             {
-                foreach (var t in targetTransforms)
+                for (int i = 0; i < targetTransforms.Length; i++)
                 {
-                    if (t != null) targetPosList.Add(t.position);
+                    Transform t = targetTransforms[i];
+                    if (t != null) _targetPosScratch.Add(t.position);
                 }
             }
 
-            if (targetPosList.Count == 0 && targetObject != null)
+            if (_targetPosScratch.Count == 0 && targetObject != null)
             {
-                targetPosList.Add(targetObject.position);
+                _targetPosScratch.Add(targetObject.position);
             }
 
-            if (targetPosList.Count == 0) return;
+            if (_targetPosScratch.Count == 0) return;
 
-            if (_targetPositionsBuffer == null || _targetPositionsBuffer.count != targetPosList.Count)
+            if (_targetPositionsBuffer == null || _targetPositionsBuffer.count != _targetPosScratch.Count)
             {
                 _targetPositionsBuffer?.Release();
-                _targetPositionsBuffer = new ComputeBuffer(targetPosList.Count, sizeof(float) * 3);
+                _targetPositionsBuffer = new ComputeBuffer(_targetPosScratch.Count, sizeof(float) * 3);
             }
 
-            _targetPositionsBuffer.SetData(targetPosList.ToArray());
+            _targetPositionsBuffer.SetData(_targetPosScratch);
 
             collisionComputeShader.SetBuffer(_kernelTransform, "PointCloudBuffer", pointCloudBuffer);
             collisionComputeShader.SetBuffer(_kernelTransform, "ResultBuffer", _resultBuffer);
             collisionComputeShader.SetBuffer(_kernelTransform, "TargetPositionsBuffer", _targetPositionsBuffer);
-            collisionComputeShader.SetInt("TargetPositionsCount", targetPosList.Count);
+            collisionComputeShader.SetInt("TargetPositionsCount", _targetPosScratch.Count);
             collisionComputeShader.SetInt("PointsCount", pointCount);
-            collisionComputeShader.SetVector("TargetPosition", targetPosList[0]);
+            collisionComputeShader.SetVector("TargetPosition", _targetPosScratch[0]);
             collisionComputeShader.SetFloat("SurfaceDistanceThreshold", surfaceDistanceThreshold);
             collisionComputeShader.SetFloat("BackfaceDistanceThreshold", backfaceDistanceThreshold);
             collisionComputeShader.SetFloat("VisibleSurfaceDistanceThreshold", visibleSurfaceDistanceThreshold);

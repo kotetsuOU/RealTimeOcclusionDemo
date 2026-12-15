@@ -54,6 +54,15 @@ namespace Features.HapticsCollision.Core
         private ClusterData[] _clusterResults;
         private ClusterPrecisionDataRaw[] _precisionResults;
 
+        // 毎フレームの List 再確保と倍々リサイズを防ぐ再利用バッファ
+        private readonly List<Vector3> _centroidsBuffer = new List<Vector3>();
+        private readonly List<Vector3> _normalsBuffer = new List<Vector3>();
+        private readonly List<int> _countsBuffer = new List<int>();
+        private readonly List<ClusterPrecision> _precisionsBuffer = new List<ClusterPrecision>();
+        private readonly List<Vector3> _rawPositionsBuffer = new List<Vector3>();
+        private readonly List<Vector3> _meshPositionsBuffer = new List<Vector3>();
+        private readonly List<float> _minDistancesBuffer = new List<float>();
+
         public ClusterData[] ClusterResults => _clusterResults;
         public ClusterPrecisionDataRaw[] PrecisionResults => _precisionResults;
 
@@ -64,6 +73,14 @@ namespace Features.HapticsCollision.Core
                 _clusterResults = new ClusterData[maxClusters];
                 _precisionResults = new ClusterPrecisionDataRaw[maxClusters];
             }
+
+            if (_centroidsBuffer.Capacity < maxClusters) _centroidsBuffer.Capacity = maxClusters;
+            if (_normalsBuffer.Capacity < maxClusters) _normalsBuffer.Capacity = maxClusters;
+            if (_countsBuffer.Capacity < maxClusters) _countsBuffer.Capacity = maxClusters;
+            if (_precisionsBuffer.Capacity < maxClusters) _precisionsBuffer.Capacity = maxClusters;
+            if (_rawPositionsBuffer.Capacity < maxClusters) _rawPositionsBuffer.Capacity = maxClusters;
+            if (_meshPositionsBuffer.Capacity < maxClusters) _meshPositionsBuffer.Capacity = maxClusters;
+            if (_minDistancesBuffer.Capacity < maxClusters) _minDistancesBuffer.Capacity = maxClusters;
         }
 
         public void DecodeActiveClusterInfos(
@@ -76,13 +93,21 @@ namespace Features.HapticsCollision.Core
             out List<Vector3> meshPositions,
             out List<float> minDistances)
         {
-            centroids     = new List<Vector3>();
-            normals       = new List<Vector3>();
-            counts        = new List<int>();
-            precisions    = new List<ClusterPrecision>();
-            rawPositions  = new List<Vector3>();
-            meshPositions = new List<Vector3>();
-            minDistances  = new List<float>();
+            _centroidsBuffer.Clear();
+            _normalsBuffer.Clear();
+            _countsBuffer.Clear();
+            _precisionsBuffer.Clear();
+            _rawPositionsBuffer.Clear();
+            _meshPositionsBuffer.Clear();
+            _minDistancesBuffer.Clear();
+
+            centroids     = _centroidsBuffer;
+            normals       = _normalsBuffer;
+            counts        = _countsBuffer;
+            precisions    = _precisionsBuffer;
+            rawPositions  = _rawPositionsBuffer;
+            meshPositions = _meshPositionsBuffer;
+            minDistances  = _minDistancesBuffer;
 
             if (_clusterResults == null) return;
 

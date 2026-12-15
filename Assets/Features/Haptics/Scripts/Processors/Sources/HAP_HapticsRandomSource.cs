@@ -20,33 +20,50 @@ public class HAP_HapticsRandomSource
     [Header("Modulation Override")]
     public HapticsModulationOverride modulationOverride = new HapticsModulationOverride();
 
+    private readonly List<Vector3[]> _framesBuffer = new List<Vector3[]>();
+    private readonly List<Vector3[]> _singlePointPool = new List<Vector3[]>();
+    private readonly Vector3[] _rpsBuffer = new Vector3[17];
+
     /// <summary>
     /// GPU でサンプリングされたランダムポイントを利用してノイズ状の STM フレームを生成します。
     /// </summary>
     public List<Vector3[]> GenerateSTMFrames(TrackedCluster c, Vector3 offset)
     {
-        var frames = new List<Vector3[]>();
-        if (!enabled) return frames;
+        _framesBuffer.Clear();
+        if (!enabled) return _framesBuffer;
 
-        Vector3[] rps = new Vector3[17];
-        rps[0] = c.Centroid;
-        rps[1] = c.Precision.rp00; rps[2] = c.Precision.rp01; rps[3] = c.Precision.rp02; rps[4] = c.Precision.rp03;
-        rps[5] = c.Precision.rp04; rps[6] = c.Precision.rp05; rps[7] = c.Precision.rp06; rps[8] = c.Precision.rp07;
-        rps[9] = c.Precision.rp08; rps[10] = c.Precision.rp09; rps[11] = c.Precision.rp10; rps[12] = c.Precision.rp11;
-        rps[13] = c.Precision.rp12; rps[14] = c.Precision.rp13; rps[15] = c.Precision.rp14; rps[16] = c.Precision.rp15;
+        _rpsBuffer[0] = c.Centroid;
+        _rpsBuffer[1] = c.Precision.rp00; _rpsBuffer[2] = c.Precision.rp01; _rpsBuffer[3] = c.Precision.rp02; _rpsBuffer[4] = c.Precision.rp03;
+        _rpsBuffer[5] = c.Precision.rp04; _rpsBuffer[6] = c.Precision.rp05; _rpsBuffer[7] = c.Precision.rp06; _rpsBuffer[8] = c.Precision.rp07;
+        _rpsBuffer[9] = c.Precision.rp08; _rpsBuffer[10] = c.Precision.rp09; _rpsBuffer[11] = c.Precision.rp10; _rpsBuffer[12] = c.Precision.rp11;
+        _rpsBuffer[13] = c.Precision.rp12; _rpsBuffer[14] = c.Precision.rp13; _rpsBuffer[15] = c.Precision.rp14; _rpsBuffer[16] = c.Precision.rp15;
 
         for (int i = 0; i < stmSamplesPerCycle; i++)
         {
             int r = Random.Range(0, 17);
-            Vector3 point = rps[r];
+            Vector3 point = _rpsBuffer[r];
 
             // ゼロベクトル（未初期化点）は重心にフォールバックする
             if (point.sqrMagnitude < 0.0001f) point = c.Centroid;
 
-            frames.Add(new Vector3[] { point + offset });
+            Vector3[] slot = AcquireSinglePointSlot(i);
+            slot[0] = point + offset;
+            _framesBuffer.Add(slot);
         }
 
-        return frames;
+        return _framesBuffer;
+    }
+
+    private Vector3[] AcquireSinglePointSlot(int index)
+    {
+        if (index < _singlePointPool.Count)
+        {
+            return _singlePointPool[index];
+        }
+
+        Vector3[] created = new Vector3[1];
+        _singlePointPool.Add(created);
+        return created;
     }
 }
 

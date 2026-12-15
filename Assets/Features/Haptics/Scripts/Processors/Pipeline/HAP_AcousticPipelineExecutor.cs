@@ -14,6 +14,7 @@ namespace Features.Haptics.Processors
     public class HAP_AcousticPipelineExecutor
     {
         private const int PeriodicLogFrameInterval = 60;
+        private static readonly List<HAP_FociGenerator.ClusterFociData> _emptyFociList = new List<HAP_FociGenerator.ClusterFociData>();
 
         private readonly HAP_DebugFocusProcessor _debugFocusProcessor = new HAP_DebugFocusProcessor();
         private bool _isCurrentlyOff = true;
@@ -70,7 +71,7 @@ namespace Features.Haptics.Processors
                         }
                         else
                         {
-                            clusterFociList = new List<HAP_FociGenerator.ClusterFociData>();
+                            clusterFociList = _emptyFociList;
                         }
                     }
 

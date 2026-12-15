@@ -25,6 +25,54 @@ public static class HAP_FociGenerator
         {
             Cluster = cluster;
         }
+
+        internal void Reset(TrackedCluster cluster, bool isGainStm, float stmFrequency)
+        {
+            Cluster = cluster;
+            SequentialFoci.Clear();
+            STMFrames.Clear();
+            UseSTM = false;
+            IsGainSTM = isGainStm;
+            STMFrequency = stmFrequency;
+            AssignedDeviceIndex = -1;
+            AssignedDeviceIndices.Clear();
+        }
+    }
+
+    // メインスレッド上の毎フレーム確保を抑止する再利用プール
+    private static readonly List<ClusterFociData> _resultBuffer = new List<ClusterFociData>();
+    private static readonly List<ClusterFociData> _clusterDataPool = new List<ClusterFociData>();
+    private static readonly List<List<Vector3>> _stmFramePool = new List<List<Vector3>>();
+
+    private static ClusterFociData AcquireClusterData(int poolIndex, TrackedCluster cluster, bool isGainStm, float stmFrequency)
+    {
+        if (poolIndex < _clusterDataPool.Count)
+        {
+            ClusterFociData pooled = _clusterDataPool[poolIndex];
+            pooled.Reset(cluster, isGainStm, stmFrequency);
+            return pooled;
+        }
+
+        var created = new ClusterFociData(cluster);
+        created.IsGainSTM = isGainStm;
+        created.STMFrequency = stmFrequency;
+        _clusterDataPool.Add(created);
+        return created;
+    }
+
+    private static List<Vector3> AcquireStmFrame(ref int poolIndex)
+    {
+        if (poolIndex < _stmFramePool.Count)
+        {
+            List<Vector3> frame = _stmFramePool[poolIndex++];
+            frame.Clear();
+            return frame;
+        }
+
+        var created = new List<Vector3>();
+        _stmFramePool.Add(created);
+        poolIndex++;
+        return created;
     }
 
     /// <summary>
@@ -41,19 +89,19 @@ public static class HAP_FociGenerator
         HapticsSTMMode stmMode = HapticsSTMMode.FociSTM,
         float stmFrequency = 150f)
     {
-        var result = new List<ClusterFociData>();
+        _resultBuffer.Clear();
+        int stmFramePoolIndex = 0;
 
-        foreach (var c in activeClusters)
+        for (int clusterIdx = 0; clusterIdx < activeClusters.Count; clusterIdx++)
         {
-            var data = new ClusterFociData(c);
-            data.IsGainSTM = (stmMode == HapticsSTMMode.GainSTM);
-            data.STMFrequency = stmFrequency;
+            TrackedCluster c = activeClusters[clusterIdx];
+            ClusterFociData data = AcquireClusterData(clusterIdx, c, stmMode == HapticsSTMMode.GainSTM, stmFrequency);
 
             // 【Simplified モード】
             if (generationMode == HapticsGenerationMode.Simplified)
             {
                 data.SequentialFoci.Add(new HAP_FocusPoint(c.Centroid + offset, focusIntensityPascal * c.Force));
-                result.Add(data);
+                _resultBuffer.Add(data);
                 continue;
             }
 
@@ -75,7 +123,7 @@ public static class HAP_FociGenerator
                 if (randomSource.enabled && randomSource.outputMode == HapticsOutputMode.FociStm)
                     maxStmSamples = Mathf.Max(maxStmSamples, randomSource.stmSamplesPerCycle);
 
-                for (int i = 0; i < maxStmSamples; i++) data.STMFrames.Add(new List<Vector3>());
+                for (int i = 0; i < maxStmSamples; i++) data.STMFrames.Add(AcquireStmFrame(ref stmFramePoolIndex));
 
                 // 1. Centroid Source の処理
                 if (centroidSource.enabled)
@@ -92,9 +140,11 @@ public static class HAP_FociGenerator
                     if (ellipseSource.outputMode == HapticsOutputMode.Sequential)
                     {
                         int idx = Time.frameCount % eFrames.Count;
-                        foreach (var p in eFrames[idx])
+                        Vector3[] framePoints = eFrames[idx];
+                        float amp = focusIntensityPascal * c.Force * ellipseAmpScale;
+                        for (int pIdx = 0; pIdx < framePoints.Length; pIdx++)
                         {
-                            data.SequentialFoci.Add(new HAP_FocusPoint(p, focusIntensityPascal * c.Force * ellipseAmpScale));
+                            data.SequentialFoci.Add(new HAP_FocusPoint(framePoints[pIdx], amp));
                         }
                     }
                     else
@@ -114,9 +164,11 @@ public static class HAP_FociGenerator
                     if (randomSource.outputMode == HapticsOutputMode.Sequential)
                     {
                         int idx = Time.frameCount % rFrames.Count;
-                        foreach (var p in rFrames[idx])
+                        Vector3[] framePoints = rFrames[idx];
+                        float amp = focusIntensityPascal * c.Force;
+                        for (int pIdx = 0; pIdx < framePoints.Length; pIdx++)
                         {
-                            data.SequentialFoci.Add(new HAP_FocusPoint(p, focusIntensityPascal * c.Force));
+                            data.SequentialFoci.Add(new HAP_FocusPoint(framePoints[pIdx], amp));
                         }
                     }
                     else
@@ -135,16 +187,16 @@ public static class HAP_FociGenerator
                     if (data.STMFrames[i].Count == 0)
                         data.STMFrames[i].Add(c.Centroid + offset);
 
-                    foreach (var sf in data.SequentialFoci)
+                    for (int sIdx = 0; sIdx < data.SequentialFoci.Count; sIdx++)
                     {
-                        data.STMFrames[i].Add(sf.Position);
+                        data.STMFrames[i].Add(data.SequentialFoci[sIdx].Position);
                     }
                 }
             }
 
-            result.Add(data);
+            _resultBuffer.Add(data);
         }
 
-        return result;
+        return _resultBuffer;
     }
 }
