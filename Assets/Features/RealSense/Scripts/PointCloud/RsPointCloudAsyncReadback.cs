@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Unity.Collections;
@@ -37,6 +37,8 @@ public class RsPointCloudAsyncReadback : IDisposable
     private bool _hasCachedSamples = false;
 
     private readonly RsComputeStats _stats;
+    private readonly Action<AsyncGPUReadbackRequest> _onCountsReadback;
+    private readonly Action<AsyncGPUReadbackRequest> _onSamplesReadback;
 
     #endregion
 
@@ -57,6 +59,8 @@ public class RsPointCloudAsyncReadback : IDisposable
     public RsPointCloudAsyncReadback(RsComputeStats stats)
     {
         _stats = stats;
+        _onCountsReadback = OnCountsReadback;
+        _onSamplesReadback = OnSamplesReadback;
         InitializeBuffers();
     }
 
@@ -109,7 +113,7 @@ public class RsPointCloudAsyncReadback : IDisposable
         ComputeBuffer.CopyCount(distanceDiscardBuffer, _countsBuffer, 8);
 
         // AsyncGPUReadbackに取得を依頼 (3つ分まとめて1回のリクエスト)
-        AsyncGPUReadback.Request(_countsBuffer, OnCountsReadback);
+        AsyncGPUReadback.Request(_countsBuffer, _onCountsReadback);
 
         // 点群自体のデータの非同期読み取り要求も行う（PCA用）
         RequestAsyncSamplesReadback(samplingBuffer);
@@ -131,7 +135,7 @@ public class RsPointCloudAsyncReadback : IDisposable
         _countReadbackPending = true;
         
         ComputeBuffer.CopyCount(filteredVerticesBuffer, _countsBuffer, 0);
-        AsyncGPUReadback.Request(_countsBuffer, OnCountsReadback);
+        AsyncGPUReadback.Request(_countsBuffer, _onCountsReadback);
     }
 
     private void RequestAsyncSamplesReadback(ComputeBuffer samplingBuffer)
@@ -149,7 +153,7 @@ public class RsPointCloudAsyncReadback : IDisposable
         
         _samplesReadbackPending = true;
         
-        AsyncGPUReadback.Request(samplingBuffer, OnSamplesReadback);
+        AsyncGPUReadback.Request(samplingBuffer, _onSamplesReadback);
     }
 
     #endregion

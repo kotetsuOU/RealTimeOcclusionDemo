@@ -26,6 +26,7 @@ namespace SRD.Core
     internal class SRDFaceTracker : ISRDFaceTracker
     {
         private FacePose _prevFacePose;
+        private readonly FacePose _transformedFacePose = new FacePose();
         private FaceProjectionMatrix _prevProjMat;
         private Transform _currentOrigin;
         private SRDManager _srdManager;
@@ -58,7 +59,8 @@ namespace SRD.Core
 
             if (_srdManager != null && _srdManager.lockFixedFacePose && _hasCapturedStablePose)
             {
-                facePose = _prevFacePose.GetTransformedBy(_currentOrigin);
+                _prevFacePose.WriteTransformedBy(_currentOrigin, _transformedFacePose);
+                facePose = _transformedFacePose;
                 return SrdXrResult.SUCCESS;
             }
 
@@ -66,15 +68,11 @@ namespace SRD.Core
             if ((xrResult == SrdXrResult.SUCCESS)
             ||  (xrResult == SrdXrResult.ERROR_POSE_INVALID))
             {
-                facePose = new FacePose(headPose, eyePoseL, eyePoseR);
-                _prevFacePose = facePose;
+                _prevFacePose.Set(headPose, eyePoseL, eyePoseR);
                 _hasCapturedStablePose = true;
             }
-            else
-            {
-                facePose = _prevFacePose;
-            }
-            facePose = facePose.GetTransformedBy(_currentOrigin);
+            _prevFacePose.WriteTransformedBy(_currentOrigin, _transformedFacePose);
+            facePose = _transformedFacePose;
             return xrResult;
         }
 
@@ -96,14 +94,10 @@ namespace SRD.Core
             if ((xrResult == SrdXrResult.SUCCESS)
             ||  (xrResult == SrdXrResult.ERROR_POSE_INVALID))
             {
-                projMat = new FaceProjectionMatrix(headMat, leftMat, rightMat);
-                _prevProjMat = projMat;
+                _prevProjMat.Set(headMat, leftMat, rightMat);
                 _hasCapturedStableProj = true;
             }
-            else
-            {
-                projMat = _prevProjMat;
-            }
+            projMat = _prevProjMat;
             return xrResult;
         }
 
@@ -150,6 +144,7 @@ namespace SRD.Core
     internal class MouseBasedFaceTracker : ISRDFaceTracker
     {
         private FacePose _facePose;
+        private readonly FacePose _transformedFacePose = new FacePose();
         private Transform _currentOrigin;
 
         private Vector3 _focus;
@@ -243,7 +238,8 @@ namespace SRD.Core
 
         public SrdXrResult GetCurrentFacePose(out FacePose facePose)
         {
-            facePose = _facePose.GetTransformedBy(_currentOrigin);
+            _facePose.WriteTransformedBy(_currentOrigin, _transformedFacePose);
+            facePose = _transformedFacePose;
             return SrdXrResult.SUCCESS;
         }
 

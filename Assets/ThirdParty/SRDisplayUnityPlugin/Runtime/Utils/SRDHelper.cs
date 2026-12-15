@@ -180,6 +180,20 @@ namespace SRD.Utils
             return fp;
         }
 
+        public void Set(Pose headPose, Pose eyePoseL, Pose eyePoseR)
+        {
+            this.HeadPose = headPose;
+            this.EyePoseL = eyePoseL;
+            this.EyePoseR = eyePoseR;
+        }
+
+        public void WriteTransformedBy(Transform lhs, FacePose destination)
+        {
+            destination.HeadPose = this.HeadPose.GetTransformedBy(lhs);
+            destination.EyePoseL = this.EyePoseL.GetTransformedBy(lhs);
+            destination.EyePoseR = this.EyePoseR.GetTransformedBy(lhs);
+        }
+
         public FacePose GetTransformedBy(Transform lhs)
         {
             return new FacePose(this.HeadPose.GetTransformedBy(lhs),
@@ -221,6 +235,13 @@ namespace SRD.Utils
         }
 
         public FaceProjectionMatrix(Matrix4x4 headProjectionMatrix, Matrix4x4 leftProjectionMatrix, Matrix4x4 rightProjectionMatrix)
+        {
+            this.HeadMatrix = headProjectionMatrix;
+            this.LeftMatrix = leftProjectionMatrix;
+            this.RightMatrix = rightProjectionMatrix;
+        }
+
+        public void Set(Matrix4x4 headProjectionMatrix, Matrix4x4 leftProjectionMatrix, Matrix4x4 rightProjectionMatrix)
         {
             this.HeadMatrix = headProjectionMatrix;
             this.LeftMatrix = leftProjectionMatrix;
@@ -330,6 +351,13 @@ namespace SRD.Utils
 
         public static float[] CalcHomographyMatrix(Vector3 leftUp, Vector3 leftBottom, Vector3 rightBottom, Vector3 rightUp, UnityEngine.Camera camera)
         {
+            var dst = new float[9];
+            CalcHomographyMatrix(leftUp, leftBottom, rightBottom, rightUp, camera, dst);
+            return dst;
+        }
+
+        public static void CalcHomographyMatrix(Vector3 leftUp, Vector3 leftBottom, Vector3 rightBottom, Vector3 rightUp, UnityEngine.Camera camera, float[] dst)
+        {
             Vector2 p00 = camera.WorldToViewportPoint(leftBottom);
             Vector2 p01 = camera.WorldToViewportPoint(leftUp);
             Vector2 p10 = camera.WorldToViewportPoint(rightBottom);
@@ -360,10 +388,19 @@ namespace SRD.Utils
             var h21 = y10 - y00 + h31 * y10;
             var h22 = y01 - y00 + h32 * y01;
 
-            return new float[] { h11, h12, h13, h21, h22, h23, h31, h32, 1f };
+            dst[0] = h11; dst[1] = h12; dst[2] = h13;
+            dst[3] = h21; dst[4] = h22; dst[5] = h23;
+            dst[6] = h31; dst[7] = h32; dst[8] = 1f;
         }
 
         public static float[] CalcInverseMatrix3x3(float[] mat)
+        {
+            var dst = new float[9];
+            CalcInverseMatrix3x3(mat, dst);
+            return dst;
+        }
+
+        public static void CalcInverseMatrix3x3(float[] mat, float[] dst)
         {
             var i11 = mat[0];
             var i12 = mat[1];
@@ -383,17 +420,15 @@ namespace SRD.Utils
                         - (i11 * i23 * i32)
                     );
 
-            var o11 = (i22 * i33 - i23 * i32) / a;
-            var o12 = (-i12 * i33 + i13 * i32) / a;
-            var o13 = (i12 * i23 - i13 * i22) / a;
-            var o21 = (-i21 * i33 + i23 * i31) / a;
-            var o22 = (i11 * i33 - i13 * i31) / a;
-            var o23 = (-i11 * i23 + i13 * i21) / a;
-            var o31 = (i21 * i32 - i22 * i31) / a;
-            var o32 = (-i11 * i32 + i12 * i31) / a;
-            var o33 = (i11 * i22 - i12 * i21) / a;
-
-            return new float[] { o11, o12, o13, o21, o22, o23, o31, o32, o33 };
+            dst[0] = (i22 * i33 - i23 * i32) / a;
+            dst[1] = (-i12 * i33 + i13 * i32) / a;
+            dst[2] = (i12 * i23 - i13 * i22) / a;
+            dst[3] = (-i21 * i33 + i23 * i31) / a;
+            dst[4] = (i11 * i33 - i13 * i31) / a;
+            dst[5] = (-i11 * i23 + i13 * i21) / a;
+            dst[6] = (i21 * i32 - i22 * i31) / a;
+            dst[7] = (-i11 * i32 + i12 * i31) / a;
+            dst[8] = (i11 * i22 - i12 * i21) / a;
         }
 
         public static RenderPipelineType DetectRenderPipelineType()

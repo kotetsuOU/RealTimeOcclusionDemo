@@ -738,13 +738,13 @@ namespace SRD.Core
             return new Quaternion(q.x, q.y, q.z, q.w);
         }
 
-        private static Matrix4x4 ToUnityMatrix4x4(SrdXrMatrix4x4f m)
+        private static Matrix4x4 ToUnityMatrix4x4(in SrdXrMatrix4x4f m)
         {
             var ret = new Matrix4x4();
-            for (var i = 0; i < 16; i++)
-            {
-                ret[i] = m.matrix[i];
-            }
+            ret[0] = m.m0; ret[1] = m.m1; ret[2] = m.m2; ret[3] = m.m3;
+            ret[4] = m.m4; ret[5] = m.m5; ret[6] = m.m6; ret[7] = m.m7;
+            ret[8] = m.m8; ret[9] = m.m9; ret[10] = m.m10; ret[11] = m.m11;
+            ret[12] = m.m12; ret[13] = m.m13; ret[14] = m.m14; ret[15] = m.m15;
             return ret;
         }
 
@@ -1009,29 +1009,17 @@ namespace SRD.Core
     [StructLayout(LayoutKind.Sequential)]
     public struct SrdXrMatrix4x4f
     {
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4 * 4)]
-        public float[] matrix;
+        public float m0, m1, m2, m3;
+        public float m4, m5, m6, m7;
+        public float m8, m9, m10, m11;
+        public float m12, m13, m14, m15;
 
         public SrdXrMatrix4x4f(SrdXrVector4f in_x, SrdXrVector4f in_y, SrdXrVector4f in_z, SrdXrVector4f in_w)
         {
-            matrix = new float[4 * 4];
-
-            matrix[4 * 0 + 0] = in_x.x;
-            matrix[4 * 0 + 1] = in_x.y;
-            matrix[4 * 0 + 2] = in_x.z;
-            matrix[4 * 0 + 3] = in_x.w;
-            matrix[4 * 1 + 0] = in_y.x;
-            matrix[4 * 1 + 1] = in_y.y;
-            matrix[4 * 1 + 2] = in_y.z;
-            matrix[4 * 1 + 3] = in_y.w;
-            matrix[4 * 2 + 0] = in_z.x;
-            matrix[4 * 2 + 1] = in_z.y;
-            matrix[4 * 2 + 2] = in_z.z;
-            matrix[4 * 2 + 3] = in_z.w;
-            matrix[4 * 3 + 0] = in_w.x;
-            matrix[4 * 3 + 1] = in_w.y;
-            matrix[4 * 3 + 2] = in_w.z;
-            matrix[4 * 3 + 3] = in_w.w;
+            m0 = in_x.x; m1 = in_x.y; m2 = in_x.z; m3 = in_x.w;
+            m4 = in_y.x; m5 = in_y.y; m6 = in_y.z; m7 = in_y.w;
+            m8 = in_z.x; m9 = in_z.y; m10 = in_z.z; m11 = in_z.w;
+            m12 = in_w.x; m13 = in_w.y; m14 = in_w.z; m15 = in_w.w;
         }
     };
 
