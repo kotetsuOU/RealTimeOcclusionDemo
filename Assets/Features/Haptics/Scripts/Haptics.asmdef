@@ -4,8 +4,7 @@
     "references": [
         "RealSense",
         "HapticsCollision",
-        "Core",
-        "midair-haptics-unity.autdRuntime"
+        "Core"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

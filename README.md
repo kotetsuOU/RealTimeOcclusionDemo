@@ -6,10 +6,17 @@ Intel RealSenseを利用し、オクルージョン処理を反映させた2D映
 
 本プロジェクトの動作には以下のソフトウェアおよびハードウェア環境が必要です。
 
-* **Unity Version**: Unity 6 (`6000.3.9f1`)
+* **Unity Version**: **Unity 6.7 LTS (`6000.7.0f1`)**（※ 最新 `main` ブランチは Unity 6.7 版として開発を継続しています）
 * **Render Pipeline**: Universal Render Pipeline (URP)
 * **Git LFS**: プロジェクト内のアセット（画像、3Dモデル等）取得に必須です。
 * **ハードウェア**: Intel RealSense Depth Camera (例: D415, D435, D455)
+
+> [!NOTE]
+> **Unity 6.3 (`6000.3.9f1`) をご利用の方へ**
+> 本リポジトリの最新 `main` ブランチは **Unity 6.7 LTS (`6000.7.0f1`) 版**へ移行しています。Unity 6.3 環境を引き続き利用する場合は、保存用ブランチ `unity-6.3`（またはタグ `unity-6.3-final`）をチェックアウトしてください。
+> ```bash
+> git checkout unity-6.3
+> ```
 
 ### 検証済み環境 (Verified Environment)
 以下の環境にて、リアルタイム処理の正常動作を検証しています。
@@ -19,6 +26,7 @@ Intel RealSenseを利用し、オクルージョン処理を反映させた2D映
 
 * **Intel RealSense SDK 2.0**: プロジェクト内部に独自にカスタマイズしたSDKを同梱しています。外部からの別途インストールは不要です。
 * **Sony Spatial Reality Display SDK**: プロジェクト内部に独自にカスタマイズしたSDKを同梱しています。外部からの別途インストールは不要です。
+* **Ultraleap Tracking (`com.ultraleap.tracking` 7.3.0)**: Unity 6.7 (`GetEntityId`) 互換パッチを適用した状態で `Packages/com.ultraleap.tracking` にローカル同梱しています（`com.shinolab.midair-haptics-unity-core` は廃止・削除済みです）。
 * **フリーアニメーション素材**: プロジェクト内に組み込み済みです。
 
 ---

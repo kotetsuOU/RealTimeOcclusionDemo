@@ -146,7 +146,11 @@ public class RsIntegratedPointCloud : RsProcessingBlock
             if (_gpuProcessor == null)
             {
                 ComputeShader shaderInstance = Instantiate(_integratedShader);
+#if UNITY_6000_5_OR_NEWER
+                shaderInstance.name = $"{_integratedShader.name}_{name}_{GetEntityId()}";
+#else
                 shaderInstance.name = $"{_integratedShader.name}_{name}_{GetInstanceID()}";
+#endif
                 _gpuProcessor = new RsIntegratedPointCloudProcessor(shaderInstance);
             }
 

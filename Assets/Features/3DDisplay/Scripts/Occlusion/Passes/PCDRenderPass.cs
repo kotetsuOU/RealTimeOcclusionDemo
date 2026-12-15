@@ -47,6 +47,22 @@ public class PCDRenderPass : ScriptableRenderPass
     // コンポーネント
     // =========================================================================
     private readonly PCDKernelRegistry _kernels = new PCDKernelRegistry();
+#if UNITY_6000_5_OR_NEWER
+    private readonly System.Collections.Generic.Dictionary<EntityId, PCDResourcePool> _cameraPools = new System.Collections.Generic.Dictionary<EntityId, PCDResourcePool>();
+    private PCDResourcePool _currentResources;
+    internal PCDResourcePool Resources => _currentResources ?? GetOrCreatePool(null);
+
+    private PCDResourcePool GetOrCreatePool(Camera camera)
+    {
+        EntityId camId = camera != null ? camera.GetEntityId() : EntityId.None;
+        if (!_cameraPools.TryGetValue(camId, out var pool))
+        {
+            pool = new PCDResourcePool();
+            _cameraPools[camId] = pool;
+        }
+        return pool;
+    }
+#else
     private readonly System.Collections.Generic.Dictionary<int, PCDResourcePool> _cameraPools = new System.Collections.Generic.Dictionary<int, PCDResourcePool>();
     private PCDResourcePool _currentResources;
     internal PCDResourcePool Resources => _currentResources ?? GetOrCreatePool(null);
@@ -61,6 +77,7 @@ public class PCDRenderPass : ScriptableRenderPass
         }
         return pool;
     }
+#endif
 
     private readonly PCDPointBufferManager _bufferManager = new PCDPointBufferManager();
     private readonly PCDDebugReadbackManager _debugManager = new PCDDebugReadbackManager();

@@ -111,8 +111,7 @@ namespace Core.Debug
                 LogURPPassState(cameraData.camera, cameraData.GetViewMatrix(), cameraData.GetProjectionMatrix(), renderingData.cullResults);
             }
         }
-#endif
-
+#else
         public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
         {
             if ((AppLogger.IsEnabled(_owner, URPMatrixDebugFeature.TagURPMatrixDebug) || AppLogger.IsEnabled(URPMatrixDebugFeature.TagURPMatrixDebug)) && Time.frameCount % 60 == 0)
@@ -120,6 +119,7 @@ namespace Core.Debug
                 LogURPPassState(renderingData.cameraData.camera, renderingData.cameraData.GetViewMatrix(), renderingData.cameraData.GetProjectionMatrix(), renderingData.cullResults);
             }
         }
+#endif
 
         private void LogURPPassState(Camera cam, Matrix4x4 urpView, Matrix4x4 urpProj, CullingResults cullResults)
         {

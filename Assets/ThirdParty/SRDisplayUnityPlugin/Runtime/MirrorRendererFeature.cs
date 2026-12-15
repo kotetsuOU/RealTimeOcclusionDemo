@@ -128,8 +128,7 @@ namespace SRD.Core
                 LogPassStatus(cameraData.camera);
             }
         }
-#endif
-
+#else
         public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
         {
             RenderTextureDescriptor descriptor = renderingData.cameraData.cameraTargetDescriptor;
@@ -160,6 +159,7 @@ namespace SRD.Core
                 LogPassStatus(renderingData.cameraData.camera);
             }
         }
+#endif
 
         private void LogPassStatus(Camera camera)
         {

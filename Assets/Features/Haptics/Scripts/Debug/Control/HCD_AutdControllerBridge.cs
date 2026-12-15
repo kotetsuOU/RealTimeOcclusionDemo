@@ -1,4 +1,4 @@
-#if !USE_AUTD3_LEGACY
+#if !USE_AUTD3_LEGACY && HAS_MIDAIR_HAPTICS_CORE
 using UnityEngine;
 using System.Collections.Generic;
 using Core.Logging;
@@ -106,7 +106,7 @@ public class HCD_AutdControllerBridge : MonoBehaviour
 
     void Start()
     {
-        AppLogger.LogWarning(this, HAP_LogTriggers.TagController, "This bridge requires the new SDK (autd3-sdk). It is disabled under the legacy SDK (AUTD3Sharp).");
+        AppLogger.LogWarning(this, HAP_LogTriggers.TagController, "This bridge requires the new SDK (autd3-sdk) and com.shinolab.midair-haptics-unity-core. It is disabled.");
     }
 }
 

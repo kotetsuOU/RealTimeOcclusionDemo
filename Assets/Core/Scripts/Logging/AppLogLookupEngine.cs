@@ -149,7 +149,11 @@ namespace Core.Logging
             if (ReferenceEquals(target, null)) return tag;
             try
             {
+#if UNITY_6000_5_OR_NEWER
+                return $"{target.GetEntityId()}:{tag}";
+#else
                 return $"{target.GetInstanceID()}:{tag}";
+#endif
             }
             catch (Exception)
             {

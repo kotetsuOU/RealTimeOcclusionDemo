@@ -72,8 +72,7 @@ namespace SRD.Core
                 cam.cullingMatrix = cam.projectionMatrix * cam.worldToCameraMatrix;
             }
         }
-#endif
-
+#else
         public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
         {
             Camera cam = renderingData.cameraData.camera;
@@ -94,6 +93,7 @@ namespace SRD.Core
                 renderingData.cullResults = context.Cull(ref cullingParams);
             }
         }
+#endif
     }
 }
 

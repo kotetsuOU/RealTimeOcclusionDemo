@@ -55,7 +55,11 @@ namespace Core.Logging
                         {
                             try
                             {
+#if UNITY_6000_5_OR_NEWER
+                                string idKey = $"{entry.target.GetEntityId()}:{entry.tag}";
+#else
                                 string idKey = $"{entry.target.GetInstanceID()}:{entry.tag}";
+#endif
                                 stateByInstanceTag[idKey] = s;
 
                                 string nameKey = $"{entry.target.name}:{entry.target.GetType().Name}:{entry.tag}";
@@ -226,7 +230,11 @@ namespace Core.Logging
                     {
                         try
                         {
+#if UNITY_6000_5_OR_NEWER
+                            string idKey = $"{entry.target.GetEntityId()}:{entry.tag}";
+#else
                             string idKey = $"{entry.target.GetInstanceID()}:{entry.tag}";
+#endif
                             if (stateByInstanceTag.TryGetValue(idKey, out state))
                             {
                                 found = true;

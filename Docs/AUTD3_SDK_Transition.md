@@ -66,7 +66,7 @@ Assets/Features/Haptics/Scripts/
 │   ├── HAP_FoxFootHapticsController.cs
 │   └── HapticsIllusion/
 ├── Debug/                                     # デバッグ・可視化・Gizmo・統一ログ連携
-│   ├── Control/                               # HAP_AUTDDebugDisabler, HCD_AutdControllerBridge
+│   ├── Control/                               # HAP_AUTDDebugDisabler
 │   ├── Diagnostics/                           # HAP_LogTriggers, HAP_ObjectHapticsDiagnostics
 │   └── Gizmos/                                # HAP_GizmoVisualizer, HAP_SurfaceMappingGizmoDrawer, HAP_DebugFocusGizmoDrawer 等
 ├── Hardware/                                  # 物理デバイス通信・配置・TransformLoader
