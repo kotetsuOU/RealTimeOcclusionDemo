@@ -11,13 +11,24 @@ public class OPE_ReCaptureTrigger : AssetPostprocessor
 {
     private const string TriggerFile = ".start_capture";
     private const string DoneFile = ".capture_finished";
+    private const double PollIntervalSeconds = 1.0;
+    private static double _nextCheckTime;
 
     static OPE_ReCaptureTrigger()
     {
-        EditorApplication.update += CheckTrigger;
+        EditorApplication.update += CheckTriggerOnUpdate;
     }
 
-    private static void CheckTrigger()
+    private static void CheckTriggerOnUpdate()
+    {
+        if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode) return;
+        double now = EditorApplication.timeSinceStartup;
+        if (now < _nextCheckTime) return;
+        _nextCheckTime = now + PollIntervalSeconds;
+        CheckTriggerCore();
+    }
+
+    private static void CheckTriggerCore()
     {
         if (!Application.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode && File.Exists(TriggerFile))
         {
@@ -33,7 +44,7 @@ public class OPE_ReCaptureTrigger : AssetPostprocessor
 
     private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
     {
-        CheckTrigger();
+        CheckTriggerCore();
     }
 
     private static void OnPlayModeChanged(PlayModeStateChange state)

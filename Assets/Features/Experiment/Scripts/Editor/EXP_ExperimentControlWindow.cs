@@ -21,25 +21,56 @@ public class EXP_ExperimentControlWindow : EditorWindow
         window.Show();
     }
 
-    void OnEnable()
+    private EXP_ExperimentManager? _cachedManager;
+
+    private void OnEnable()
     {
-        EditorApplication.update += Repaint;
+        RefreshManagerReference();
     }
 
-    void OnDisable()
+    private void OnFocus()
     {
-        EditorApplication.update -= Repaint;
+        if (_cachedManager == null)
+        {
+            RefreshManagerReference();
+        }
+    }
+
+    private void OnHierarchyChange()
+    {
+        if (_cachedManager == null)
+        {
+            RefreshManagerReference();
+            Repaint();
+        }
+    }
+
+    private void OnInspectorUpdate()
+    {
+        // Play 中のみ約 10Hz で状態を更新し、不要な毎フレーム全再描画を抑止する
+        if (Application.isPlaying)
+        {
+            Repaint();
+        }
+    }
+
+    private void RefreshManagerReference()
+    {
+        _cachedManager = Object.FindAnyObjectByType<EXP_ExperimentManager>();
     }
 
     void OnGUI()
     {
-        var manager = Object.FindAnyObjectByType<EXP_ExperimentManager>();
-        if (manager == null)
+        if (_cachedManager == null)
+        {
+            RefreshManagerReference();
+        }
+        if (_cachedManager == null)
         {
             EditorGUILayout.HelpBox("❌ シーン内に EXP_ExperimentManager が見つかりません。ヒエラルキーを確認してください。", UnityEditor.MessageType.Error);
             return;
         }
 
-        EXP_ControlPanelDrawer.DrawDashboard(manager, isEditorWindow: true);
+        EXP_ControlPanelDrawer.DrawDashboard(_cachedManager, isEditorWindow: true);
     }
 }
