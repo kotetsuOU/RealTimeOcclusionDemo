@@ -20,6 +20,7 @@ namespace Features.Haptics.Backends.Current
     public sealed class HAP_CurrentConnectionSession
     {
         private static readonly TimeSpan OpenCommandTimeout = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan OpenCancellationGrace = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan ConfigCommandTimeout = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan ShutdownCommandTimeout = TimeSpan.FromMilliseconds(500);
 
@@ -92,6 +93,11 @@ namespace Features.Haptics.Backends.Current
 
             try
             {
+                if (linkType == AUTDLinkType.Simulator)
+                {
+                    await HAP_CurrentSimulatorGeometrySync.SyncAsync(_geometry, linkTarget, _lifecycleCts.Token).ConfigureAwait(false);
+                }
+
                 var option = new TransportOption
                 {
                     Iface = iface,
@@ -99,7 +105,7 @@ namespace Features.Haptics.Backends.Current
                     SyncOnOpen = true,
                 };
 
-                using (var openCts = CreateTimeoutTokenSource(OpenCommandTimeout))
+                using (var openCts = CreateTimeoutTokenSource(OpenCommandTimeout + OpenCancellationGrace))
                 {
                     _client = await Client.OpenAsync(_geometry, option, openCts.Token).ConfigureAwait(false);
                 }
@@ -136,7 +142,8 @@ namespace Features.Haptics.Backends.Current
             catch (Exception ex)
             {
                 CleanupFailedOpen();
-                AppLogger.LogError(null, HAP_LogTriggers.TagLinkService, $"[CurrentBackend] Failed to connect: {ex.Message}");
+                AppLogger.LogError(null, HAP_LogTriggers.TagLinkService,
+                    $"[CurrentBackend] Failed to connect (iface={targetDesc}, devices={sdkDevices.Count}): {ex.Message}");
             }
         }
 
