@@ -28,6 +28,7 @@ graph TD
             DebugNode["PCV デバッグビューア<br/>(DebugPCV.md)"]:::debug
             LogNode["統制ログ管理システム<br/>(Logging.md)"]:::common
             KeyNode["統制キーボード管理<br/>(Keyboard.md)"]:::common
+            ProfilingNode["📊 パフォーマンス計測・最適化<br/>(ProfilingAndPerformance.md)"]:::debug
         end
 
         PointCloudNode["📦 1. 点群ストリーミング・統合パイプライン<br/>(PointCloudPipeline.md)"]:::common
@@ -80,7 +81,7 @@ graph TD
 | 🔧 | SDK移行ガイド | SDK バージョン切り替え手順 |
 | 🧪 | 実験フレームワーク | 心理物理実験パラダイム・データ収集 |
 
-### 全ドキュメント一覧 (全 21 ファイル)
+### 全ドキュメント一覧 (全 22 ファイル)
 
 | # | 種類 | ドキュメント | 概要 |
 |:---|:---:|:---|:---|
@@ -88,6 +89,7 @@ graph TD
 | | 🏗️ | [DebugPCV.md](./DebugPCV.md) | 点群データのリアルタイムプレビュー・デバッグビューア |
 | | 🏗️ | [Logging.md](./Logging.md) | 統制ログ管理システム (`AppLogManager` & `AppLogger`) |
 | | 🏗️ | [Keyboard.md](./Keyboard.md) | 統制キーボード管理システム (`AppKeyboardManager` & `AppKeyboard`) |
+| | 🏗️ | [ProfilingAndPerformance.md](./ProfilingAndPerformance.md) | Spec 計測モード・RenderDoc 撮影・CPU/GPU/Editor 最適化仕様 |
 | **1** | 🏗️ | [PointCloudPipeline.md](./PointCloudPipeline.md) | RealSense 点群取得 → GPU 非同期マージ |
 | | 🏗️ | └── [DummyPointCloud.md](./DummyPointCloud.md) | Unity 3Dモデルからのダミー点群生成・法線ノイズ・外れ値付与 |
 | **2** | 🏗️ | [OcclusionRendering.md](./OcclusionRendering.md) | URP RenderGraph 上の点群オクルージョン処理 (Mode 8/20/36/256, 密度適応型LUT, 神クラス解消済み) |
@@ -111,9 +113,9 @@ graph TD
 ## 3. 各サブシステム概要
 
 ### ⚙️ 0. 基盤・初期化・ログ
-複数 RealSense カメラの位置合わせ（キャリブレーション）と、JSON ベースのアライメント設定の保存・復元を管理します。親管理コンポーネント群は `RsGeneralController`（`RsGeneralControllerEditor` の統合タブ UI）から一元操作でき、PCV デバッグビューアにより点群データのプレビューが可能です。また、統制ログ管理システム (`AppLogManager` & `AppLogger`) により全モジュールのログトグルを一元制御します。
+複数 RealSense カメラの位置合わせ（キャリブレーション）と、JSON ベースのアライメント設定の保存・復元を管理します。親管理コンポーネント群は `RsGeneralController`（`RsGeneralControllerEditor` の統合タブ UI）から一元操作でき、PCV デバッグビューアにより点群データのプレビューが可能です。また、統制ログ管理システム (`AppLogManager` & `AppLogger`) により全モジュールのログトグルを一元制御し、さらに `RenderDocCaptureWindow`・`SpecProfilingRuntimeGate`・Profile Analyzer 連携により、描画・CPU・Editor 負荷の定量計測および最適化基盤を提供します。
 
-📎 詳細: [Initialization.md](./Initialization.md) / [DebugPCV.md](./DebugPCV.md) / [Logging.md](./Logging.md)
+📎 詳細: [Initialization.md](./Initialization.md) / [DebugPCV.md](./DebugPCV.md) / [Logging.md](./Logging.md) / [ProfilingAndPerformance.md](./ProfilingAndPerformance.md)
 
 ---
 
@@ -195,3 +197,5 @@ SRDisplay 等の裸眼立体ディスプレイ環境において、ワールド�
    C++ ネイティブ参照のメモリリークを確実に防止するため、`using` や `Dispose()` による速やかな解放を徹底し、高頻度動作時でも安定したパフォーマンスを維持します。
 4. **非ブロッキング初期化と不要通信の排除**:
    RealSense パイプラインは `RsPipelineSession` によりバックグラウンドで直列化起動（`_pipelineStartLock`）してメインスレッドの停止を防ぎ、`PR_VirtualObjectManager` の重複初期化抑止や `HAP_CurrentAUTDBackend` / `HAP_CurrentHardwareConfigurator` の送信前キャッシュ判定によって起動時・毎フレームの不要な負荷を排除しています。
+5. **GPU バッファの容量成長型再利用 & URP・Editor オーバーヘッド削減**:
+   `HCD_DistanceProcessor` の `ComputeBuffer` は容量不足時のみ拡張する grow-only 方式とし、毎フレームの再確保（`Gfx.InitializeBuffer`）を排除しています。あわせて URP Forward 化・`NativeRenderPass` 有効化・未使用エフェクト無効化、および Editor 常駐コールバックの間引き・未使用パッケージ整理・Domain Reload 無効化により開発時・実測時の双方で高フレームレートを維持しています。
