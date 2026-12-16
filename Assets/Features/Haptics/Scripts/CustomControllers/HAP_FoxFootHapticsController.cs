@@ -30,6 +30,8 @@ public class HAP_FoxFootHapticsController : HAP_BaseObjectHapticsController
     public bool enableBackRight = true;
     public bool enableTail = true;
 
+    private readonly List<HapticsTargetInfo> _targetInfosBuffer = new List<HapticsTargetInfo>(5);
+
     /// <summary>
     /// 時計回り（前左 → 前右 → 後右 → 後左 → 尻尾）の順で各部位のターゲット情報一覧を返します。
     /// </summary>
@@ -37,14 +39,24 @@ public class HAP_FoxFootHapticsController : HAP_BaseObjectHapticsController
     {
         get
         {
-            var list = new List<HapticsTargetInfo>(5);
-            if (frontLeftFoot != null) list.Add(new HapticsTargetInfo { Name = "Front Left", Transform = frontLeftFoot, IsEnabled = enableFrontLeft, IsTail = false, TouchDirection = footTargetTouchDirection });
-            if (frontRightFoot != null) list.Add(new HapticsTargetInfo { Name = "Front Right", Transform = frontRightFoot, IsEnabled = enableFrontRight, IsTail = false, TouchDirection = footTargetTouchDirection });
-            if (backRightFoot != null) list.Add(new HapticsTargetInfo { Name = "Back Right", Transform = backRightFoot, IsEnabled = enableBackRight, IsTail = false, TouchDirection = footTargetTouchDirection });
-            if (backLeftFoot != null) list.Add(new HapticsTargetInfo { Name = "Back Left", Transform = backLeftFoot, IsEnabled = enableBackLeft, IsTail = false, TouchDirection = footTargetTouchDirection });
-            if (tailBone != null) list.Add(new HapticsTargetInfo { Name = "Tail", Transform = tailBone, IsEnabled = enableTail, IsTail = true, TouchDirection = footTargetTouchDirection });
-            return list;
+            _targetInfosBuffer.Clear();
+            if (frontLeftFoot != null) _targetInfosBuffer.Add(new HapticsTargetInfo { Name = "Front Left", Transform = frontLeftFoot, IsEnabled = enableFrontLeft, IsTail = false, TouchDirection = footTargetTouchDirection });
+            if (frontRightFoot != null) _targetInfosBuffer.Add(new HapticsTargetInfo { Name = "Front Right", Transform = frontRightFoot, IsEnabled = enableFrontRight, IsTail = false, TouchDirection = footTargetTouchDirection });
+            if (backRightFoot != null) _targetInfosBuffer.Add(new HapticsTargetInfo { Name = "Back Right", Transform = backRightFoot, IsEnabled = enableBackRight, IsTail = false, TouchDirection = footTargetTouchDirection });
+            if (backLeftFoot != null) _targetInfosBuffer.Add(new HapticsTargetInfo { Name = "Back Left", Transform = backLeftFoot, IsEnabled = enableBackLeft, IsTail = false, TouchDirection = footTargetTouchDirection });
+            if (tailBone != null) _targetInfosBuffer.Add(new HapticsTargetInfo { Name = "Tail", Transform = tailBone, IsEnabled = enableTail, IsTail = true, TouchDirection = footTargetTouchDirection });
+            return _targetInfosBuffer;
         }
+    }
+
+    public override bool CollectHapticsTargets(float defaultIntensityPascal, Vector3 offset, List<HAP_FociGenerator.ClusterFociData> destination)
+    {
+        // GetHapticsTargets をオーバーライドする派生クラスでは既存の収集ロジックを維持する
+        if (GetType() == typeof(HAP_FoxFootHapticsController))
+        {
+            return HAP_ObjectFociGenerator.GenerateInto(this, defaultIntensityPascal, offset, destination);
+        }
+        return base.CollectHapticsTargets(defaultIntensityPascal, offset, destination);
     }
 
     private void Reset()

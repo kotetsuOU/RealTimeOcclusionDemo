@@ -18,6 +18,18 @@ namespace Features.Haptics.Backends.Current
     /// </summary>
     internal sealed class HAP_CurrentGroupingCommandBuilder
     {
+        private sealed class DeviceGroupEntry
+        {
+            public List<HAP_FociGenerator.ClusterFociData> Clusters = null!;
+            public readonly List<int> DeviceIndices = new List<int>();
+        }
+
+        private readonly Dictionary<int, List<HAP_FociGenerator.ClusterFociData>> _assignmentsBuffer =
+            new Dictionary<int, List<HAP_FociGenerator.ClusterFociData>>();
+        private readonly List<DeviceGroupEntry> _groupsBuffer = new List<DeviceGroupEntry>();
+        private readonly List<int> _unassignedBuffer = new List<int>();
+        private int _activeGroupCount;
+
         public delegate HAP_CurrentPatternBuilder.BuiltCommand SingleGroupBuildFunc(
             Geometry geometry,
             float soundSpeed,
@@ -46,11 +58,12 @@ namespace Features.Haptics.Backends.Current
             uint gspatRepeat,
             SingleGroupBuildFunc buildSingleGroup)
         {
-            var assignments = HAP_DeviceGrouping.CalculateAssignments(
+            HAP_DeviceGrouping.CalculateAssignmentsInto(
                 clusterList,
                 orderedDevices,
                 enableDirectionalGrouping,
                 directionalAngleThreshold,
+                _assignmentsBuffer,
                 debugDisabler);
 
             if (deviceCount == 0)
@@ -58,31 +71,30 @@ namespace Features.Haptics.Backends.Current
                 return HAP_CurrentPatternBuilder.CreateNullCommand(geometry);
             }
 
-            var (groups, unassignedDeviceIndices) = GroupDevicesByAssignedClusters(
-                orderedDevices, deviceCount, assignments, debugDisabler);
+            GroupDevicesByAssignedClusters(orderedDevices, deviceCount, _assignmentsBuffer, debugDisabler);
 
-            if (groups.Count == 0)
+            if (_activeGroupCount == 0)
             {
                 return HAP_CurrentPatternBuilder.CreateNullCommand(geometry);
             }
 
             // 全デバイスが同一グループで停止デバイスもない場合は Command.Each ラップを省略
-            if (groups.Count == 1 && unassignedDeviceIndices.Count == 0)
+            if (_activeGroupCount == 1 && _unassignedBuffer.Count == 0)
             {
                 return buildSingleGroup(
-                    geometry, soundSpeed, wavelength, groups[0].Clusters, holoAlgorithm,
+                    geometry, soundSpeed, wavelength, _groupsBuffer[0].Clusters, holoAlgorithm,
                     focusIntensityPascal, gspatRepeat, TransducerMask.AllEnabled);
             }
 
-            var owned = new List<HAP_CurrentPatternBuilder.BuiltCommand>(groups.Count + 1);
+            var owned = new List<HAP_CurrentPatternBuilder.BuiltCommand>(_activeGroupCount + 1);
             try
             {
                 var perDeviceCommands = new ICommand[deviceCount];
                 bool anyStreaming = false;
 
-                for (int g = 0; g < groups.Count; g++)
+                for (int g = 0; g < _activeGroupCount; g++)
                 {
-                    var group = groups[g];
+                    DeviceGroupEntry group = _groupsBuffer[g];
                     TransducerMask mask = BuildGroupTransducerMask(geometry, deviceCount, group.DeviceIndices);
                     HAP_CurrentPatternBuilder.BuiltCommand groupBuilt = buildSingleGroup(
                         geometry, soundSpeed, wavelength, group.Clusters, holoAlgorithm,
@@ -97,13 +109,13 @@ namespace Features.Haptics.Backends.Current
                 }
 
                 HAP_CurrentPatternBuilder.BuiltCommand? nullBuilt = null;
-                if (unassignedDeviceIndices.Count > 0 || deviceCount < geometry.NumDevices)
+                if (_unassignedBuffer.Count > 0 || deviceCount < geometry.NumDevices)
                 {
                     nullBuilt = HAP_CurrentPatternBuilder.CreateNullCommand(geometry);
                     owned.Add(nullBuilt);
-                    for (int i = 0; i < unassignedDeviceIndices.Count; i++)
+                    for (int i = 0; i < _unassignedBuffer.Count; i++)
                     {
-                        perDeviceCommands[unassignedDeviceIndices[i]] = nullBuilt.Command;
+                        perDeviceCommands[_unassignedBuffer[i]] = nullBuilt.Command;
                     }
                 }
 
@@ -120,15 +132,14 @@ namespace Features.Haptics.Backends.Current
             }
         }
 
-        private static (List<(List<HAP_FociGenerator.ClusterFociData> Clusters, List<int> DeviceIndices)> Groups, List<int> UnassignedIndices)
-            GroupDevicesByAssignedClusters(
+        private void GroupDevicesByAssignedClusters(
                 List<AUTD3Device> orderedDevices,
                 int deviceCount,
                 Dictionary<int, List<HAP_FociGenerator.ClusterFociData>> assignments,
                 HAP_AUTDDebugDisabler? debugDisabler)
         {
-            var groups = new List<(List<HAP_FociGenerator.ClusterFociData> Clusters, List<int> DeviceIndices)>();
-            var unassigned = new List<int>();
+            _activeGroupCount = 0;
+            _unassignedBuffer.Clear();
 
             for (int i = 0; i < deviceCount; i++)
             {
@@ -136,14 +147,14 @@ namespace Features.Haptics.Backends.Current
                 bool isDisabled = debugDisabler != null && debugDisabler.IsDisabled(devId);
                 if (isDisabled || !assignments.TryGetValue(devId, out var assigned) || assigned.Count == 0)
                 {
-                    unassigned.Add(i);
+                    _unassignedBuffer.Add(i);
                     continue;
                 }
 
                 int existingIdx = -1;
-                for (int g = 0; g < groups.Count; g++)
+                for (int g = 0; g < _activeGroupCount; g++)
                 {
-                    if (groups[g].Clusters.SequenceEqual(assigned))
+                    if (AreClusterListsEqual(_groupsBuffer[g].Clusters, assigned))
                     {
                         existingIdx = g;
                         break;
@@ -152,15 +163,43 @@ namespace Features.Haptics.Backends.Current
 
                 if (existingIdx >= 0)
                 {
-                    groups[existingIdx].DeviceIndices.Add(i);
+                    _groupsBuffer[existingIdx].DeviceIndices.Add(i);
                 }
                 else
                 {
-                    groups.Add((assigned, new List<int> { i }));
+                    DeviceGroupEntry entry;
+                    if (_activeGroupCount < _groupsBuffer.Count)
+                    {
+                        entry = _groupsBuffer[_activeGroupCount];
+                        entry.DeviceIndices.Clear();
+                    }
+                    else
+                    {
+                        entry = new DeviceGroupEntry();
+                        _groupsBuffer.Add(entry);
+                    }
+
+                    entry.Clusters = assigned;
+                    entry.DeviceIndices.Add(i);
+                    _activeGroupCount++;
                 }
             }
+        }
 
-            return (groups, unassigned);
+        private static bool AreClusterListsEqual(
+            List<HAP_FociGenerator.ClusterFociData> a,
+            List<HAP_FociGenerator.ClusterFociData> b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (!ReferenceEquals(a[i], b[i]))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static TransducerMask BuildGroupTransducerMask(Geometry geometry, int deviceCount, List<int> activeDeviceIndices)

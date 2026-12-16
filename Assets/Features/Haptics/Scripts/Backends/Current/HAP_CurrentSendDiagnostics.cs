@@ -44,6 +44,23 @@ namespace Features.Haptics.Backends.Current
         }
 
         /// <summary>
+        /// 非同期送信の最短送信間隔に達しているかを状態変更なしで判定します。
+        /// </summary>
+        public bool IsSendSlotReady(double minIntervalMs)
+        {
+            long nowTicks = Stopwatch.GetTimestamp();
+            double elapsedMs = _lastFociSendTimestamp != 0
+                ? (double)(nowTicks - _lastFociSendTimestamp) * 1000.0 / Stopwatch.Frequency
+                : minIntervalMs;
+            return elapsedMs >= minIntervalMs;
+        }
+
+        /// <summary>
+        /// スロットリング（送信間隔未満）によるスキップをカウントします。
+        /// </summary>
+        public void RecordThrottled() => Interlocked.Increment(ref _throttledCountWindow);
+
+        /// <summary>
         /// 非同期送信の最短送信間隔（スロットリング）を確認し、送信可能であればタイムスタンプを更新します。
         /// </summary>
         public bool TryConsumeSendSlot(double minIntervalMs)

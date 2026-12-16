@@ -67,6 +67,11 @@ namespace Features.Haptics.Backends.Current
         public void ApplyModulation(ModulationMode mode, float sineFreq, float staticAmp)
         {
             if (_hardwareConfigurator.IsModulationUnchanged(mode, sineFreq, staticAmp)) return;
+            EnqueueApplyModulation(mode, sineFreq, staticAmp);
+        }
+
+        private void EnqueueApplyModulation(ModulationMode mode, float sineFreq, float staticAmp)
+        {
             EnqueueExclusiveCommand("ApplyModulation", HAP_LogTriggers.TagModulationService, "Failed to apply modulation",
                 (client, geometry, token) => _hardwareConfigurator.ApplyModulationAsync(client, geometry, mode, sineFreq, staticAmp, token));
         }
@@ -74,6 +79,11 @@ namespace Features.Haptics.Backends.Current
         public void ApplySilencer(SilencerMode mode, ushort stepPhase, ushort stepAmp)
         {
             if (_hardwareConfigurator.IsSilencerUnchanged(mode, stepPhase, stepAmp)) return;
+            EnqueueApplySilencer(mode, stepPhase, stepAmp);
+        }
+
+        private void EnqueueApplySilencer(SilencerMode mode, ushort stepPhase, ushort stepAmp)
+        {
             EnqueueExclusiveCommand("ApplySilencer", HAP_LogTriggers.TagModulationService, "Failed to apply silencer",
                 (client, geometry, token) => _hardwareConfigurator.ApplySilencerAsync(client, geometry, mode, stepPhase, stepAmp, token));
         }
@@ -81,12 +91,20 @@ namespace Features.Haptics.Backends.Current
         public void ApplyFan(bool enableFan)
         {
             if (_hardwareConfigurator.IsFanUnchanged(enableFan)) return;
+            EnqueueApplyFan(enableFan);
+        }
+
+        private void EnqueueApplyFan(bool enableFan)
+        {
             EnqueueExclusiveCommand("ApplyFan", HAP_LogTriggers.TagModulationService, "Failed to apply fan",
                 (client, geometry, token) => _hardwareConfigurator.ApplyFanAsync(client, geometry, enableFan, token));
         }
 
         public void ApplyTemperature(float temperature)
             => _hardwareConfigurator.ApplyTemperature(temperature);
+
+        public bool CanAcceptFociSend(bool synchronousSend)
+            => _session.IsConnected && _fociSender.CanAcceptFociSend(synchronousSend);
 
         public void SendFoci(
             IReadOnlyList<HAP_FociGenerator.ClusterFociData> clusterData,

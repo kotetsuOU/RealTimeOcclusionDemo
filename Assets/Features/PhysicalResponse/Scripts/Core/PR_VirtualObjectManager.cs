@@ -62,6 +62,13 @@ namespace Features.PhysicalResponse
         public event Action<GameObject> OnActiveObjectChanged;
 
         private bool _isInitialized = false;
+        private GameObject[] _lastSanitizedArray;
+        private int _lastChildCount = -1;
+
+        private void OnTransformChildrenChanged()
+        {
+            _lastChildCount = -1;
+        }
 
         private void Awake()
         {
@@ -96,13 +103,23 @@ namespace Features.PhysicalResponse
                 if (virtualObjects == null || virtualObjects.Length == 0) return;
             }
 
-            // 0. Weather 等の非バーチャルオブジェクトが混入している場合は自動除外
-            for (int i = 0; i < virtualObjects.Length; i++)
+            // 0. Weather 等の非バーチャルオブジェクトが混入している場合は自動除外（配列や子階層の変更時・Editor非Play時のみ走査）
+            if (!Application.isPlaying || !ReferenceEquals(_lastSanitizedArray, virtualObjects) || transform.childCount != _lastChildCount)
             {
-                if (IsExcludedFromVirtualObjects(virtualObjects[i]))
+                bool sanitized = false;
+                for (int i = 0; i < virtualObjects.Length; i++)
                 {
-                    SanitizeVirtualObjects();
-                    break;
+                    if (IsExcludedFromVirtualObjects(virtualObjects[i]))
+                    {
+                        SanitizeVirtualObjects();
+                        sanitized = true;
+                        break;
+                    }
+                }
+                if (!sanitized)
+                {
+                    _lastSanitizedArray = virtualObjects;
+                    _lastChildCount = transform.childCount;
                 }
             }
 
@@ -168,6 +185,9 @@ namespace Features.PhysicalResponse
                     SwitchTo(foundActiveIndex);
                 }
             }
+
+            _lastSanitizedArray = virtualObjects;
+            _lastChildCount = transform.childCount;
         }
 
         /// <summary>
@@ -204,6 +224,9 @@ namespace Features.PhysicalResponse
                 virtualObjects = cleanList.ToArray();
                 AppLogger.Log(this, "[PR_VirtualObjectManager] Weather 演出オブジェクトをバーチャルモデル管理配列から自動除外しました。");
             }
+
+            _lastSanitizedArray = virtualObjects;
+            _lastChildCount = transform.childCount;
         }
 
         private static bool IsExcludedFromVirtualObjects(GameObject obj)

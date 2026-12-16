@@ -53,6 +53,14 @@ namespace Features.PhysicalResponse
 
         // RestPose 管理委譲
         private readonly PR_RestPoseCapture _restPose = new PR_RestPoseCapture();
+        private bool _hasEditRestSyncSnapshot;
+        private Vector3 _lastSyncTargetPos;
+        private Quaternion _lastSyncTargetRot;
+        private Vector3 _lastSyncTargetScale;
+        private Vector3 _lastSyncFlPos;
+        private Vector3 _lastSyncFrPos;
+        private Vector3 _lastSyncBlPos;
+        private Vector3 _lastSyncBrPos;
 
         public bool HasRestPose    => _restPose.HasRestPose;
 
@@ -98,11 +106,39 @@ namespace Features.PhysicalResponse
                     DetectBones();
             }
 
-            // 非Play時: エディタ作業中は毎フレーム RestPose を同期
+            // 非Play時: エディタ作業中は対象 Transform 群に変化があったフレームのみ RestPose を同期
             if (!Application.isPlaying && targetTransform != null && IsBonesValid())
             {
-                _restPose.SyncFromCurrentTransforms(targetTransform, frontLeftFoot, frontRightFoot, backLeftFoot, backRightFoot);
-                FlushRestPoseToSerialized();
+                Vector3 targetPos = targetTransform.position;
+                Quaternion targetRot = targetTransform.rotation;
+                Vector3 targetScale = targetTransform.lossyScale;
+                Vector3 flPos = frontLeftFoot.position;
+                Vector3 frPos = frontRightFoot.position;
+                Vector3 blPos = backLeftFoot.position;
+                Vector3 brPos = backRightFoot.position;
+
+                if (!_hasEditRestSyncSnapshot
+                    || !hasRestPoseSerialized
+                    || targetPos != _lastSyncTargetPos
+                    || targetRot != _lastSyncTargetRot
+                    || targetScale != _lastSyncTargetScale
+                    || flPos != _lastSyncFlPos
+                    || frPos != _lastSyncFrPos
+                    || blPos != _lastSyncBlPos
+                    || brPos != _lastSyncBrPos)
+                {
+                    _restPose.SyncFromCurrentTransforms(targetTransform, frontLeftFoot, frontRightFoot, backLeftFoot, backRightFoot);
+                    FlushRestPoseToSerialized();
+
+                    _lastSyncTargetPos = targetPos;
+                    _lastSyncTargetRot = targetRot;
+                    _lastSyncTargetScale = targetScale;
+                    _lastSyncFlPos = flPos;
+                    _lastSyncFrPos = frPos;
+                    _lastSyncBlPos = blPos;
+                    _lastSyncBrPos = brPos;
+                    _hasEditRestSyncSnapshot = true;
+                }
             }
         }
 
@@ -146,6 +182,7 @@ namespace Features.PhysicalResponse
         {
             if (newTarget == null) return;
             targetTransform = newTarget;
+            _hasEditRestSyncSnapshot = false;
             ClearBones();
             DetectBones(targetTransform);
         }
@@ -154,6 +191,7 @@ namespace Features.PhysicalResponse
         {
             frontLeftFoot = frontRightFoot = backLeftFoot = backRightFoot = null;
             headBone = leftEarBone = rightEarBone = tailBone = null;
+            _hasEditRestSyncSnapshot = false;
             _restPose.Clear();
             FlushRestPoseToSerialized();
         }

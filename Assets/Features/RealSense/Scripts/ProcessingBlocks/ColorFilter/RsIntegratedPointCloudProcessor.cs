@@ -44,12 +44,21 @@ public class RsIntegratedPointCloudProcessor : IDisposable
 
     private readonly RsIntegratedPointCloudTypes.CullingParams[] _cullingParamsCache = new RsIntegratedPointCloudTypes.CullingParams[1];
 
+    private static readonly int _depthIntrinsicsId = Shader.PropertyToID("_DepthIntrinsics");
+    private static readonly int _colorIntrinsicsId = Shader.PropertyToID("_ColorIntrinsics");
+    private static readonly int _depthToColorExtrinsicsId = Shader.PropertyToID("_DepthToColorExtrinsics");
+    private static readonly int _paramsId = Shader.PropertyToID("_Params");
+    private static readonly int _inputColorBufferId = Shader.PropertyToID("_InputColorBuffer");
+    private static readonly int _inputDepthBufferId = Shader.PropertyToID("_InputDepthBuffer");
+    private static readonly int _outputPointCloudId = Shader.PropertyToID("_OutputPointCloud");
+
     private byte[] _colorDataCache;
     private byte[] _depthDataCache;
     private RsIntegratedPointCloudTypes.CullingParams _pendingParams;
     private volatile bool _hasPendingFrame = false;
     private readonly object _frameLock = new object();
     private readonly Action _cachedProcessAction;
+    private readonly Action<AsyncGPUReadbackRequest> _onCountReadbackComplete;
 
     public ComputeBuffer PointCloudBuffer => _pointCloudBuffers != null ? _pointCloudBuffers[_lastDispatchedIndex] : null;
     public int LastPointCount => _latestPointCount;
@@ -60,6 +69,7 @@ public class RsIntegratedPointCloudProcessor : IDisposable
         _shader = shader;
         _kernelIndex = _shader.FindKernel("CSMain");
         _cachedProcessAction = ProcessPendingFrame;
+        _onCountReadbackComplete = OnCountReadbackComplete;
     }
 
     public void Initialize(RsDepthToColorCalibration calibration)
@@ -135,9 +145,39 @@ public class RsIntegratedPointCloudProcessor : IDisposable
         _colorDataCache = new byte[alignedColorBytes]; // RGB24 aligned
         _depthDataCache = new byte[totalBytes];
 
-        _shader.SetBuffer(_kernelIndex, "_DepthIntrinsics", _depthIntrinsicsBuffer);
-        _shader.SetBuffer(_kernelIndex, "_ColorIntrinsics", _colorIntrinsicsBuffer);
-        _shader.SetBuffer(_kernelIndex, "_DepthToColorExtrinsics", _extrinsicsBuffer);
+        _shader.SetBuffer(_kernelIndex, _depthIntrinsicsId, _depthIntrinsicsBuffer);
+        _shader.SetBuffer(_kernelIndex, _colorIntrinsicsId, _colorIntrinsicsBuffer);
+        _shader.SetBuffer(_kernelIndex, _depthToColorExtrinsicsId, _extrinsicsBuffer);
+    }
+
+    private static RsIntegratedPointCloudTypes.CullingParams BuildCullingParams(
+        RsIntegratedPointCloudTypes.RsIntrinsics dIntrin,
+        VideoFrame colorFrame,
+        RsIntegratedPointCloud parent)
+    {
+        return new RsIntegratedPointCloudTypes.CullingParams
+        {
+            width = dIntrin.width,
+            height = dIntrin.height,
+            mode = (int)parent._mode,
+            minDist = parent._minDistance,
+            maxDist = parent._maxDistance,
+            minHue = parent._minHue,
+            maxHue = parent._maxHue,
+            minSat = parent._minSaturation,
+            maxSat = parent._maxSaturation,
+            minVal = parent._minValue,
+            maxVal = parent._maxValue,
+            minY = parent._minY,
+            maxY = parent._maxY,
+            minCb = parent._minCb,
+            maxCb = parent._maxCb,
+            minCr = parent._minCr,
+            maxCr = parent._maxCr,
+            transformMatrix = parent._transformMatrix,
+            coordinateConversion = (int)parent._coordinateConversion,
+            colorFormat = (colorFrame != null && colorFrame.Profile.Format == Format.Yuyv) ? 1 : 0
+        };
     }
 
     /// <summary>
@@ -148,14 +188,26 @@ public class RsIntegratedPointCloudProcessor : IDisposable
     {
         if (!_initialized) return null;
 
+        int colorBytes = colorFrame != null ? colorFrame.Stride * colorFrame.Height : 0;
+        int depthBytes = depthFrame != null ? depthFrame.Stride * depthFrame.Height : 0;
+        RsIntegratedPointCloudTypes.CullingParams cullingParams = BuildCullingParams(_dIntrin, colorFrame, parent);
+
+        bool isMainThread = AppLogger.IsMainThread || System.Threading.Thread.CurrentThread.ManagedThreadId == 1;
+        if (isMainThread
+            && _colorDataCache != null
+            && _depthDataCache != null
+            && (colorFrame == null || (colorBytes > 0 && (colorBytes & 3) == 0 && colorBytes <= _colorDataCache.Length))
+            && (depthFrame == null || (depthBytes > 0 && (depthBytes & 3) == 0 && depthBytes <= _depthDataCache.Length)))
+        {
+            ProcessDirectOnMainThread(colorFrame, colorBytes, depthFrame, depthBytes, cullingParams);
+            return null;
+        }
+
         var dispatcher = RsUnityMainThreadDispatcher.Instance;
         if (dispatcher == null)
         {
             return null;
         }
-
-        int colorBytes = colorFrame != null ? colorFrame.Stride * colorFrame.Height : 0;
-        int depthBytes = depthFrame != null ? depthFrame.Stride * depthFrame.Height : 0;
 
         lock (_frameLock)
         {
@@ -164,29 +216,7 @@ public class RsIntegratedPointCloudProcessor : IDisposable
             if (depthFrame != null)
                 Marshal.Copy(depthFrame.Data, _depthDataCache, 0, System.Math.Min(depthBytes, _depthDataCache.Length));
 
-            _pendingParams = new RsIntegratedPointCloudTypes.CullingParams
-            {
-                width = _dIntrin.width,
-                height = _dIntrin.height,
-                mode = (int)parent._mode,
-                minDist = parent._minDistance,
-                maxDist = parent._maxDistance,
-                minHue = parent._minHue,
-                maxHue = parent._maxHue,
-                minSat = parent._minSaturation,
-                maxSat = parent._maxSaturation,
-                minVal = parent._minValue,
-                maxVal = parent._maxValue,
-                minY = parent._minY,
-                maxY = parent._maxY,
-                minCb = parent._minCb,
-                maxCb = parent._maxCb,
-                minCr = parent._minCr,
-                maxCr = parent._maxCr,
-                transformMatrix = parent._transformMatrix,
-                coordinateConversion = (int)parent._coordinateConversion,
-                colorFormat = (colorFrame != null && colorFrame.Profile.Format == Format.Yuyv) ? 1 : 0
-            };
+            _pendingParams = cullingParams;
             bool shouldEnqueue = !_hasPendingFrame;
             _hasPendingFrame = true;
 
@@ -197,6 +227,80 @@ public class RsIntegratedPointCloudProcessor : IDisposable
         }
 
         return null;
+    }
+
+    private unsafe void ProcessDirectOnMainThread(
+        VideoFrame colorFrame,
+        int colorBytes,
+        DepthFrame depthFrame,
+        int depthBytes,
+        in RsIntegratedPointCloudTypes.CullingParams cullingParams)
+    {
+        _bufferIndex = (_bufferIndex + 1) % 2;
+
+        if (colorFrame != null)
+        {
+            int uintCount = colorBytes / 4;
+            NativeArray<uint> nativeColor = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray<uint>(
+                (void*)colorFrame.Data, uintCount, Allocator.None);
+#if ENABLE_UNITY_COLLECTIONS_CHECKS
+            AtomicSafetyHandle colorSafety = AtomicSafetyHandle.Create();
+            NativeArrayUnsafeUtility.SetAtomicSafetyHandle(ref nativeColor, colorSafety);
+            try
+            {
+                _inputColorBuffers[_bufferIndex].SetData(nativeColor, 0, 0, uintCount);
+            }
+            finally
+            {
+                AtomicSafetyHandle.Release(colorSafety);
+            }
+#else
+            _inputColorBuffers[_bufferIndex].SetData(nativeColor, 0, 0, uintCount);
+#endif
+        }
+
+        if (depthFrame != null)
+        {
+            int uintCount = depthBytes / 4;
+            NativeArray<uint> nativeDepth = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray<uint>(
+                (void*)depthFrame.Data, uintCount, Allocator.None);
+#if ENABLE_UNITY_COLLECTIONS_CHECKS
+            AtomicSafetyHandle depthSafety = AtomicSafetyHandle.Create();
+            NativeArrayUnsafeUtility.SetAtomicSafetyHandle(ref nativeDepth, depthSafety);
+            try
+            {
+                _inputDepthBuffers[_bufferIndex].SetData(nativeDepth, 0, 0, uintCount);
+            }
+            finally
+            {
+                AtomicSafetyHandle.Release(depthSafety);
+            }
+#else
+            _inputDepthBuffers[_bufferIndex].SetData(nativeDepth, 0, 0, uintCount);
+#endif
+        }
+
+        DispatchComputeAndRequestReadback(cullingParams);
+    }
+
+    private void DispatchComputeAndRequestReadback(in RsIntegratedPointCloudTypes.CullingParams cullingParams)
+    {
+        _cullingParamsCache[0] = cullingParams;
+        _paramsBuffers[_bufferIndex].SetData(_cullingParamsCache);
+
+        _shader.SetBuffer(_kernelIndex, _paramsId, _paramsBuffers[_bufferIndex]);
+        _shader.SetBuffer(_kernelIndex, _inputColorBufferId, _inputColorBuffers[_bufferIndex]);
+        _shader.SetBuffer(_kernelIndex, _inputDepthBufferId, _inputDepthBuffers[_bufferIndex]);
+        _shader.SetBuffer(_kernelIndex, _outputPointCloudId, _pointCloudBuffers[_bufferIndex]);
+
+        _pointCloudBuffers[_bufferIndex].SetCounterValue(0);
+
+        int threadGroups = ((_dIntrin.width * _dIntrin.height) + 63) / 64;
+        _shader.Dispatch(_kernelIndex, threadGroups, 1, 1);
+
+        _lastDispatchedIndex = _bufferIndex;
+
+        if (ForceReadbackEveryFrame || !_countReadbackPending) RequestAsyncReadback();
     }
 
     private void ProcessPendingFrame()
@@ -212,22 +316,7 @@ public class RsIntegratedPointCloudProcessor : IDisposable
             _inputColorBuffers[_bufferIndex].SetData(_colorDataCache);
             _inputDepthBuffers[_bufferIndex].SetData(_depthDataCache);
 
-            _cullingParamsCache[0] = _pendingParams;
-            _paramsBuffers[_bufferIndex].SetData(_cullingParamsCache);
-
-            _shader.SetBuffer(_kernelIndex, "_Params", _paramsBuffers[_bufferIndex]);
-            _shader.SetBuffer(_kernelIndex, "_InputColorBuffer", _inputColorBuffers[_bufferIndex]);
-            _shader.SetBuffer(_kernelIndex, "_InputDepthBuffer", _inputDepthBuffers[_bufferIndex]);
-            _shader.SetBuffer(_kernelIndex, "_OutputPointCloud", _pointCloudBuffers[_bufferIndex]);
-
-            _pointCloudBuffers[_bufferIndex].SetCounterValue(0);
-
-            int threadGroups = ((_dIntrin.width * _dIntrin.height) + 63) / 64;
-            _shader.Dispatch(_kernelIndex, threadGroups, 1, 1);
-
-            _lastDispatchedIndex = _bufferIndex;
-
-            if (ForceReadbackEveryFrame || !_countReadbackPending) RequestAsyncReadback();
+            DispatchComputeAndRequestReadback(_pendingParams);
         }
     }
 
@@ -235,7 +324,7 @@ public class RsIntegratedPointCloudProcessor : IDisposable
     {
         _countReadbackPending = true;
         ComputeBuffer.CopyCount(_pointCloudBuffers[_lastDispatchedIndex], _pointCloudCountBuffers[_lastDispatchedIndex], 0);
-        AsyncGPUReadback.Request(_pointCloudCountBuffers[_lastDispatchedIndex], OnCountReadbackComplete);
+        AsyncGPUReadback.Request(_pointCloudCountBuffers[_lastDispatchedIndex], _onCountReadbackComplete);
     }
 
     private void OnCountReadbackComplete(AsyncGPUReadbackRequest request)

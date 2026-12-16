@@ -29,6 +29,7 @@ on:
       - "Docs/Keyboard.md"
       - "Docs/DummyPointCloud.md"
       - "Docs/SICESI2026.md"
+      - "Docs/ProfilingAndPerformance.md"
   workflow_dispatch:
 
 permissions:
@@ -68,6 +69,7 @@ jobs:
           cp Docs/Logging.md temp-wiki/Logging.md
           cp Docs/Keyboard.md temp-wiki/Keyboard.md
           cp Docs/SICESI2026.md temp-wiki/SICESI2026.md
+          cp Docs/ProfilingAndPerformance.md temp-wiki/ProfilingAndPerformance.md
           
           python3 -c '
           import os, re
@@ -92,7 +94,8 @@ jobs:
               "Experiments.md": "Experiments",
               "Logging.md": "Logging",
               "Keyboard.md": "Keyboard",
-              "SICESI2026.md": "SICESI2026"
+              "SICESI2026.md": "SICESI2026",
+              "ProfilingAndPerformance.md": "ProfilingAndPerformance"
           }
           pattern = re.compile(r"\(\s*(?:.*?/)?([^/)]+\.md)\s*\)")
           def replace_link(match):

@@ -42,6 +42,7 @@ public class HCD_ClusterTracker
     // ─── Internal State ────────────────────────────────────────────────────
 
     private readonly List<TrackedCluster> _tracked = new List<TrackedCluster>();
+    private bool[] _matchedScratch = System.Array.Empty<bool>();
     private int _nextId = 0;
 
     // ─── Update ────────────────────────────────────────────────────────────
@@ -60,7 +61,15 @@ public class HCD_ClusterTracker
     public void Update(List<Vector3> newCentroids, List<Vector3> newNormals = null, List<int> newCounts = null, List<ClusterPrecision> newPrecisions = null, List<Vector3> newRawPositions = null, List<Vector3> newMeshPositions = null, List<float> newMinDistances = null, UnityEngine.Object context = null)
     {
         int newCount = newCentroids.Count;
-        bool[] newMatched = new bool[newCount];
+        if (_matchedScratch.Length < newCount)
+        {
+            _matchedScratch = new bool[newCount];
+        }
+        else if (newCount > 0)
+        {
+            System.Array.Clear(_matchedScratch, 0, newCount);
+        }
+        bool[] newMatched = _matchedScratch;
 
         // ── Step 1: 既存クラスタを新規重心に対してマッチング ────────────────
         for (int t = 0; t < _tracked.Count; t++)
@@ -167,15 +176,34 @@ public class HCD_ClusterTracker
             }
         }
 
-        // ── Step 3: 長すぎる欠損クラスタを除去 ─────────────────────────────
-        _tracked.RemoveAll(c => c.MissingFrames > maxMissingFrames);
+        // ── Step 3: 長すぎる欠損クラスタを除去（ラムダ GC を避けるため後ろからループ） ──
+        for (int i = _tracked.Count - 1; i >= 0; i--)
+        {
+            if (_tracked[i].MissingFrames > maxMissingFrames)
+            {
+                _tracked.RemoveAt(i);
+            }
+        }
 
 #if UNITY_EDITOR
         if (context != null && AppLogger.IsEnabled(context, HCD_LogTriggers.TagClusterTracker) && Time.frameCount % 120 == 0)
         {
-            AppLogger.Log(context, HCD_LogTriggers.TagClusterTracker, $"Tracked Clusters: {_tracked.Count} (Active: {GetAliveCentroids().Count})");
+            AppLogger.Log(context, HCD_LogTriggers.TagClusterTracker, $"Tracked Clusters: {_tracked.Count} (Active: {CountAliveClusters()})");
         }
 #endif
+    }
+
+    private int CountAliveClusters()
+    {
+        int aliveCount = 0;
+        for (int i = 0; i < _tracked.Count; i++)
+        {
+            if (_tracked[i].IsAlive)
+            {
+                aliveCount++;
+            }
+        }
+        return aliveCount;
     }
 
     // ─── ContactForceReduction ──────────────────────────────────────────────

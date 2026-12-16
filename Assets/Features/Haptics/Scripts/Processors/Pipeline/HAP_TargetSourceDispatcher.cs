@@ -11,6 +11,9 @@ namespace Features.Haptics.Processors
     /// </summary>
     public class HAP_TargetSourceDispatcher
     {
+        private readonly List<TrackedCluster> _activeClustersBuffer = new List<TrackedCluster>();
+        private readonly List<HAP_FociGenerator.ClusterFociData> _objectFociBuffer = new List<HAP_FociGenerator.ClusterFociData>();
+
         /// <summary>
         /// 現在のモードおよび設定に基づいて触覚ターゲットを収集します。
         /// </summary>
@@ -26,8 +29,10 @@ namespace Features.Haptics.Processors
             out List<TrackedCluster> activeClusters,
             out List<HAP_FociGenerator.ClusterFociData> objectFociList)
         {
-            activeClusters = new List<TrackedCluster>();
-            objectFociList = new List<HAP_FociGenerator.ClusterFociData>();
+            _activeClustersBuffer.Clear();
+            _objectFociBuffer.Clear();
+            activeClusters = _activeClustersBuffer;
+            objectFociList = _objectFociBuffer;
 
             // バイパス時または Manual モード時はターゲットなしとして扱う
             if (bypassHaptics || sourceMode == HapticsSourceMode.Manual)
@@ -37,26 +42,32 @@ namespace Features.Haptics.Processors
 
             if (sourceMode == HapticsSourceMode.ObjectTarget)
             {
-                objectControllers.RemoveAll(c => c == null);
+                RemoveNullControllers(objectControllers);
                 if (objectControllers.Count > 0)
                 {
                     int validIdx = Mathf.Clamp(activeControllerIndex, 0, objectControllers.Count - 1);
                     var activeCtrl = objectControllers[validIdx];
-                    if (activeCtrl != null && activeCtrl.enabled && !activeCtrl.experimentStimulusSuppressed && activeCtrl.HasActiveTargets())
+                    if (activeCtrl != null && activeCtrl.enabled && !activeCtrl.experimentStimulusSuppressed)
                     {
-                        var foci = activeCtrl.GetHapticsTargets(focusIntensityPascal, offset);
-                        objectFociList.AddRange(foci);
+                        activeCtrl.CollectHapticsTargets(focusIntensityPascal, offset, _objectFociBuffer);
                     }
                 }
-                return objectFociList.Count > 0;
+                return _objectFociBuffer.Count > 0;
             }
             else if (sourceMode == HapticsSourceMode.AutoHCD)
             {
                 if (hcdPipeline != null)
                 {
                     var trackedClusters = hcdPipeline.GetTrackedClusters();
-                    activeClusters = trackedClusters.Where(c => c.IsAlive && c.Force > 0.01f).ToList();
-                    return activeClusters.Count > 0;
+                    for (int i = 0; i < trackedClusters.Count; i++)
+                    {
+                        TrackedCluster c = trackedClusters[i];
+                        if (c.IsAlive && c.Force > 0.01f)
+                        {
+                            _activeClustersBuffer.Add(c);
+                        }
+                    }
+                    return _activeClustersBuffer.Count > 0;
                 }
             }
 
@@ -68,7 +79,7 @@ namespace Features.Haptics.Processors
         /// </summary>
         public void SynchronizeActiveController(List<HAP_BaseObjectHapticsController> controllers, ref int activeIndex, GameObject owner)
         {
-            controllers.RemoveAll(c => c == null);
+            RemoveNullControllers(controllers);
             if (controllers.Count == 0)
             {
                 activeIndex = 0;
@@ -90,6 +101,17 @@ namespace Features.Haptics.Processors
                     {
                         ctrl.gameObject.SetActive(isActive);
                     }
+                }
+            }
+        }
+
+        private static void RemoveNullControllers(List<HAP_BaseObjectHapticsController> controllers)
+        {
+            for (int i = controllers.Count - 1; i >= 0; i--)
+            {
+                if (controllers[i] == null)
+                {
+                    controllers.RemoveAt(i);
                 }
             }
         }

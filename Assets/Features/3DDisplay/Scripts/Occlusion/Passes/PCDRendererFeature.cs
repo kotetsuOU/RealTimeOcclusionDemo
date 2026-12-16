@@ -155,6 +155,15 @@ public class PCDRendererFeature : ScriptableRendererFeature
     private PCDRenderPass _scriptablePass;
     internal PCDResourcePool CurrentResources => _scriptablePass != null ? _scriptablePass.Resources : null;
 
+    // 毎フレームの cam.name 文字列生成 (GC.Alloc) を防ぐためのカメラ判定キャッシュ
+#if UNITY_6000_5_OR_NEWER
+    private readonly Dictionary<EntityId, bool> _cameraFilterCache = new Dictionary<EntityId, bool>();
+#else
+    private readonly Dictionary<int, bool> _cameraFilterCache = new Dictionary<int, bool>();
+#endif
+    private PCD_CameraTargetMode _cachedTargetMode;
+    private string _cachedNameFilter;
+
     private bool _useGlobalBufferMode = false;
     public bool IsGlobalBufferMode => _useGlobalBufferMode;
 
@@ -181,6 +190,7 @@ public class PCDRendererFeature : ScriptableRendererFeature
     {
         Instance = this;
         _useGlobalBufferMode = false;
+        _cameraFilterCache.Clear();
 
         if (settings == null)
         {
@@ -219,37 +229,14 @@ public class PCDRendererFeature : ScriptableRendererFeature
             return;
         }
 
-        // 3. カメラターゲットモードに基づくフィルタリング（毎フレームの GetSettings() 呼び出し前に早期除外）
+        // 3. カメラターゲットモードに基づくフィルタリング（InstanceID キャッシュにより毎フレームの cam.name GC を回避）
         if (settings == null)
         {
             settings = new PCDSettingsBridge();
         }
-        if (settings.cameraTargetMode == PCD_CameraTargetMode.VirtualCamerasOnly)
+        if (!IsCameraAllowed(cam, settings.cameraTargetMode, settings.cameraNameFilter))
         {
-            if (string.IsNullOrEmpty(cam.name) || cam.name.IndexOf("virtual", StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                return;
-            }
-        }
-        else if (settings.cameraTargetMode == PCD_CameraTargetMode.CustomFilter)
-        {
-            if (!string.IsNullOrEmpty(settings.cameraNameFilter) &&
-                (string.IsNullOrEmpty(cam.name) || cam.name.IndexOf(settings.cameraNameFilter, StringComparison.OrdinalIgnoreCase) < 0))
-            {
-                return;
-            }
-        }
-        else // AllValidCameras
-        {
-            // 評価用・補助・プレビューカメラ（OPESceneCameraAdditional, SICESISceneCameraAdditional, Preview, SceneCamera等）は不要なため除外
-            if (!string.IsNullOrEmpty(cam.name) &&
-                (cam.name.IndexOf("Additional", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 cam.name.IndexOf("Preview", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 cam.name.IndexOf("SICESI", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 cam.name.IndexOf("OPE", StringComparison.OrdinalIgnoreCase) >= 0))
-            {
-                return;
-            }
+            return;
         }
 
         if (pointCloudCompute == null)
@@ -272,12 +259,58 @@ public class PCDRendererFeature : ScriptableRendererFeature
     {
         base.Dispose(disposing);
         _scriptablePass?.Cleanup();
+        _cameraFilterCache.Clear();
         _useGlobalBufferMode = false;
 
         if (Instance == this)
         {
             Instance = null;
         }
+    }
+
+    private bool IsCameraAllowed(Camera cam, PCD_CameraTargetMode targetMode, string nameFilter)
+    {
+        if (_cachedTargetMode != targetMode || !string.Equals(_cachedNameFilter, nameFilter, StringComparison.Ordinal))
+        {
+            _cameraFilterCache.Clear();
+            _cachedTargetMode = targetMode;
+            _cachedNameFilter = nameFilter;
+        }
+
+#if UNITY_6000_5_OR_NEWER
+        EntityId camId = cam.GetEntityId();
+#else
+        int camId = cam.GetInstanceID();
+#endif
+        if (_cameraFilterCache.TryGetValue(camId, out bool allowed))
+        {
+            return allowed;
+        }
+
+        string camName = cam.name;
+        if (targetMode == PCD_CameraTargetMode.VirtualCamerasOnly)
+        {
+            allowed = !string.IsNullOrEmpty(camName) &&
+                      camName.IndexOf("virtual", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+        else if (targetMode == PCD_CameraTargetMode.CustomFilter)
+        {
+            allowed = string.IsNullOrEmpty(nameFilter) ||
+                      (!string.IsNullOrEmpty(camName) &&
+                       camName.IndexOf(nameFilter, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+        else // AllValidCameras
+        {
+            // 評価用・補助・プレビューカメラ（OPESceneCameraAdditional, SICESISceneCameraAdditional, Preview, SceneCamera等）は不要なため除外
+            allowed = string.IsNullOrEmpty(camName) ||
+                      (camName.IndexOf("Additional", StringComparison.OrdinalIgnoreCase) < 0 &&
+                       camName.IndexOf("Preview", StringComparison.OrdinalIgnoreCase) < 0 &&
+                       camName.IndexOf("SICESI", StringComparison.OrdinalIgnoreCase) < 0 &&
+                       camName.IndexOf("OPE", StringComparison.OrdinalIgnoreCase) < 0);
+        }
+
+        _cameraFilterCache[camId] = allowed;
+        return allowed;
     }
 
     public void SetPointCloudData(PCV_Data data)

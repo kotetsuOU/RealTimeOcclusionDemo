@@ -70,6 +70,8 @@ namespace SRD.Core
 
         private readonly float ObliquedNearClipOffset = -0.025f;
         private readonly int RenderTextureDepth = 24;
+        private static readonly int _homographyId = Shader.PropertyToID("_Homography");
+        private static readonly int _invHomographyId = Shader.PropertyToID("_InvHomography");
 
         public SRDEyeViewRenderer(SRDManager srdManager)
         {
@@ -139,6 +141,8 @@ namespace SRD.Core
             var eyeCamera = _eyeCamera[type];
             var eyeTransform = _eyeTransform[type];
             var homographyMaterial = _eyeCamMaterial[type];
+            var homographyMat = new float[9];
+            var invHomographyMat = new float[9];
 
             Action<Camera> updateState = (camera) =>
             {
@@ -181,12 +185,12 @@ namespace SRD.Core
                     }
                 }
                 if (!_srdManager.IsLensShiftEnabled) {
-                    var homographyMat = SRDHelper.CalcHomographyMatrix(_srdManager.DisplayEdges.LeftUp.position, _srdManager.DisplayEdges.LeftBottom.position,
-                                                                       _srdManager.DisplayEdges.RightBottom.position, _srdManager.DisplayEdges.RightUp.position,
-                                                                       eyeCamera);
-                    var invHomographyMat = SRDHelper.CalcInverseMatrix3x3(homographyMat);
-                    homographyMaterial.SetFloatArray("_Homography", invHomographyMat);
-                    homographyMaterial.SetFloatArray("_InvHomography", homographyMat);
+                    SRDHelper.CalcHomographyMatrix(_srdManager.DisplayEdges.LeftUp.position, _srdManager.DisplayEdges.LeftBottom.position,
+                                                   _srdManager.DisplayEdges.RightBottom.position, _srdManager.DisplayEdges.RightUp.position,
+                                                   eyeCamera, homographyMat);
+                    SRDHelper.CalcInverseMatrix3x3(homographyMat, invHomographyMat);
+                    homographyMaterial.SetFloatArray(_homographyId, invHomographyMat);
+                    homographyMaterial.SetFloatArray(_invHomographyId, homographyMat);
                 }
             };
 
@@ -203,7 +207,7 @@ namespace SRD.Core
                     {
                         foreach (Camera camera in cameras)
                         {
-                            if (camera.name != eyeCamera.name)
+                            if (camera != eyeCamera)
                             {
                                 continue;
                             }
@@ -221,7 +225,7 @@ namespace SRD.Core
                 {
                     SRPCallbackFuncForCameraRendering srpCallback = (context, camera) =>
                     {
-                        if (camera.name != eyeCamera.name)
+                        if (camera != eyeCamera)
                         {
                             return;
                         }
@@ -236,7 +240,7 @@ namespace SRD.Core
             {
                 Camera.CameraCallback cameraStateUpdate = (camera) =>
                 {
-                    if (camera.name != eyeCamera.name)
+                    if (camera != eyeCamera)
                     {
                         return;
                     }
@@ -265,7 +269,7 @@ namespace SRD.Core
                     {
                         foreach (Camera camera in cameras)
                         {
-                            if (camera.name != eyeCamera.name)
+                            if (camera != eyeCamera)
                             {
                                 continue;
                             }
@@ -307,7 +311,7 @@ namespace SRD.Core
                 {
                     SRPCallbackFuncForCameraRendering srpCallback = (context, camera) =>
                     {
-                        if (camera.name != eyeCamera.name)
+                        if (camera != eyeCamera)
                         {
                             return;
                         }

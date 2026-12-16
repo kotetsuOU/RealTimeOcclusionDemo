@@ -16,6 +16,9 @@ namespace Features.Haptics.Backends.Current
     /// </summary>
     public class HAP_CurrentHoloBuilder
     {
+        private readonly List<AmplitudeTarget> _mergedFociBuffer = new List<AmplitudeTarget>();
+        private AmplitudeTarget[] _mergedFociArray = Array.Empty<AmplitudeTarget>();
+
         /// <summary>
         /// クラスタ焦点データからホログラフィパターンを計算し、バッファを所有する <see cref="HAP_CurrentPatternBuilder.BuiltCommand"/> を返します。
         /// </summary>
@@ -28,29 +31,39 @@ namespace Features.Haptics.Backends.Current
             uint gspatRepeat,
             TransducerMask transducerMask)
         {
-            var mergedFoci = new List<AmplitudeTarget>();
-            foreach (var cData in clusterList)
+            _mergedFociBuffer.Clear();
+            for (int i = 0; i < clusterList.Count; i++)
             {
+                HAP_FociGenerator.ClusterFociData cData = clusterList[i];
                 if (cData.SequentialFoci.Count > 0)
                 {
-                    foreach (var sf in cData.SequentialFoci)
+                    for (int j = 0; j < cData.SequentialFoci.Count; j++)
                     {
-                        mergedFoci.Add(new AmplitudeTarget(sf.Position, Amplitude.FromPascal(sf.Pascal)));
+                        HAP_FocusPoint sf = cData.SequentialFoci[j];
+                        _mergedFociBuffer.Add(new AmplitudeTarget(sf.Position, Amplitude.FromPascal(sf.Pascal)));
                     }
                 }
                 else if (cData.STMFrames != null && cData.STMFrames.Count > 0 && cData.STMFrames[0].Count > 0)
                 {
-                    foreach (var p in cData.STMFrames[0])
+                    float forceAmp = focusIntensityPascal * cData.Cluster.Force;
+                    List<Vector3> firstFrame = cData.STMFrames[0];
+                    for (int j = 0; j < firstFrame.Count; j++)
                     {
-                        mergedFoci.Add(new AmplitudeTarget(p, Amplitude.FromPascal(focusIntensityPascal * cData.Cluster.Force)));
+                        _mergedFociBuffer.Add(new AmplitudeTarget(firstFrame[j], Amplitude.FromPascal(forceAmp)));
                     }
                 }
             }
 
-            if (mergedFoci.Count == 0)
+            if (_mergedFociBuffer.Count == 0)
             {
-                mergedFoci.Add(new AmplitudeTarget(Vector3.zero, Amplitude.FromPascal(0f)));
+                _mergedFociBuffer.Add(new AmplitudeTarget(Vector3.zero, Amplitude.FromPascal(0f)));
             }
+
+            if (_mergedFociArray.Length != _mergedFociBuffer.Count)
+            {
+                _mergedFociArray = new AmplitudeTarget[_mergedFociBuffer.Count];
+            }
+            _mergedFociBuffer.CopyTo(_mergedFociArray, 0);
 
             var phases = geometry.PhaseBuffer();
             var intensities = geometry.IntensityBuffer();
@@ -60,7 +73,7 @@ namespace Features.Haptics.Backends.Current
                 {
                     Holo.Gspat(
                         geometry,
-                        mergedFoci.ToArray(),
+                        _mergedFociArray,
                         wavelength,
                         new GspatOption { Repeat = gspatRepeat, Mask = transducerMask },
                         phases,
@@ -70,7 +83,7 @@ namespace Features.Haptics.Backends.Current
                 {
                     Holo.Naive(
                         geometry,
-                        mergedFoci.ToArray(),
+                        _mergedFociArray,
                         wavelength,
                         new NaiveOption { Mask = transducerMask },
                         phases,

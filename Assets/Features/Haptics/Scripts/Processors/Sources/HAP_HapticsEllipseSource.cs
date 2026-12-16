@@ -39,14 +39,17 @@ public class HAP_HapticsEllipseSource
     [Tooltip("速度カーブのX軸（1.0）となる基準速度 (m/s)")]
     public float curveReferenceVelocity = 1.0f;
 
+    private readonly List<Vector3[]> _framesBuffer = new List<Vector3[]>();
+    private readonly List<Vector3[]> _arrayPool = new List<Vector3[]>();
+
     /// <summary>
     /// 共分散行列から PCA（主成分分析）を行い、接触面の楕円形状を推定して STM フレームを生成します。
     /// </summary>
     public List<Vector3[]> GenerateSTMFrames(TrackedCluster c, Vector3 offset, out float amplitudeScale)
     {
         amplitudeScale = 1.0f;
-        var frames = new List<Vector3[]>();
-        if (!enabled || c.ContactCount <= 1) return frames;
+        _framesBuffer.Clear();
+        if (!enabled || c.ContactCount <= 1) return _framesBuffer;
 
         int samples = stmSamplesPerCycle;
         if (useVelocityEstimation)
@@ -84,20 +87,41 @@ public class HAP_HapticsEllipseSource
         float r1 = Mathf.Sqrt(Mathf.Max(0, lambda1 / c.ContactCount)) * ellipseScale;
         float r2 = Mathf.Sqrt(Mathf.Max(0, lambda2 / c.ContactCount)) * ellipseScale;
 
+        int safeFocusCount = Mathf.Max(1, focusCount);
         for (int i = 0; i < samples; i++)
         {
             float theta = (float)i / samples * Mathf.PI * 2.0f;
-            Vector3[] foci = new Vector3[focusCount];
-            for (int f = 0; f < focusCount; f++)
+            Vector3[] foci = AcquireFociArray(i, safeFocusCount);
+            for (int f = 0; f < safeFocusCount; f++)
             {
-                float currentTheta = theta + (float)f / focusCount * Mathf.PI * 2.0f;
+                float currentTheta = theta + (float)f / safeFocusCount * Mathf.PI * 2.0f;
                 Vector3 localPos = v1 * (r1 * Mathf.Cos(currentTheta)) + v2 * (r2 * Mathf.Sin(currentTheta));
                 foci[f] = c.Centroid + localPos + offset;
             }
-            frames.Add(foci);
+            _framesBuffer.Add(foci);
         }
 
-        return frames;
+        return _framesBuffer;
+    }
+
+    private Vector3[] AcquireFociArray(int index, int count)
+    {
+        if (index < _arrayPool.Count)
+        {
+            Vector3[] existing = _arrayPool[index];
+            if (existing != null && existing.Length == count)
+            {
+                return existing;
+            }
+
+            Vector3[] replaced = new Vector3[count];
+            _arrayPool[index] = replaced;
+            return replaced;
+        }
+
+        Vector3[] created = new Vector3[count];
+        _arrayPool.Add(created);
+        return created;
     }
 
     private static float ComputeRayleighQuotient(Vector3 axis, float cXX, float cYY, float cZZ, float cXY, float cXZ, float cYZ)

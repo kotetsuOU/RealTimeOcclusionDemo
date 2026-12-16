@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Features.HapticsCollision.Processors
@@ -7,6 +8,15 @@ namespace Features.HapticsCollision.Processors
     /// </summary>
     public class HCD_SpatialGridBuilder
     {
+        private static readonly int _gridBufferId = Shader.PropertyToID("GridBuffer");
+        private static readonly int _gridResolutionId = Shader.PropertyToID("GridResolution");
+        private static readonly int _meshVerticesBufferId = Shader.PropertyToID("MeshVerticesBuffer");
+        private static readonly int _meshIndicesBufferId = Shader.PropertyToID("MeshIndicesBuffer");
+        private static readonly int _meshTrianglesCountId = Shader.PropertyToID("MeshTrianglesCount");
+        private static readonly int _localToWorldMatrixId = Shader.PropertyToID("LocalToWorldMatrix");
+        private static readonly int _gridBoundsMinId = Shader.PropertyToID("GridBoundsMin");
+        private static readonly int _gridCellSizeId = Shader.PropertyToID("GridCellSize");
+
         private ComputeBuffer _meshVerticesBuffer;
         private ComputeBuffer _meshNormalsBuffer;
         private ComputeBuffer _meshIndicesBuffer;
@@ -38,37 +48,50 @@ namespace Features.HapticsCollision.Processors
             ComputeShader computeShader,
             int kernelClearGrid,
             int kernelBuildGrid,
-            Vector3[] vertices,
-            Vector3[] normals,
-            int[] triangles,
+            List<Vector3> vertices,
+            List<Vector3> normals,
+            List<int> triangles,
+            bool verticesDirty,
+            bool indicesDirty,
             Bounds bounds,
             Transform targetTransform,
             float maxThreshold)
         {
-            if (vertices == null || triangles == null) return;
+            if (vertices == null || triangles == null || vertices.Count == 0 || triangles.Count == 0) return;
 
-            int trianglesCount = triangles.Length / 3;
+            int trianglesCount = triangles.Count / 3;
+            bool verticesReallocated = false;
+            bool indicesReallocated = false;
 
-            if (_meshVerticesBuffer == null || _meshVerticesBuffer.count != vertices.Length)
+            if (_meshVerticesBuffer == null || _meshVerticesBuffer.count != vertices.Count)
             {
                 _meshVerticesBuffer?.Release();
                 _meshNormalsBuffer?.Release();
-                _meshVerticesBuffer = new ComputeBuffer(vertices.Length, sizeof(float) * 3);
-                _meshNormalsBuffer = new ComputeBuffer(vertices.Length, sizeof(float) * 3);
+                _meshVerticesBuffer = new ComputeBuffer(vertices.Count, sizeof(float) * 3);
+                _meshNormalsBuffer = new ComputeBuffer(vertices.Count, sizeof(float) * 3);
+                verticesReallocated = true;
             }
 
-            if (_meshIndicesBuffer == null || _meshIndicesBuffer.count != triangles.Length)
+            if (_meshIndicesBuffer == null || _meshIndicesBuffer.count != triangles.Count)
             {
                 _meshIndicesBuffer?.Release();
-                _meshIndicesBuffer = new ComputeBuffer(triangles.Length, sizeof(int));
+                _meshIndicesBuffer = new ComputeBuffer(triangles.Count, sizeof(int));
+                indicesReallocated = true;
             }
 
-            _meshVerticesBuffer.SetData(vertices);
-            if (normals != null && normals.Length == vertices.Length)
+            if (verticesDirty || verticesReallocated)
             {
-                _meshNormalsBuffer.SetData(normals);
+                _meshVerticesBuffer.SetData(vertices);
+                if (normals != null && normals.Count == vertices.Count)
+                {
+                    _meshNormalsBuffer.SetData(normals);
+                }
             }
-            _meshIndicesBuffer.SetData(triangles);
+
+            if (indicesDirty || indicesReallocated)
+            {
+                _meshIndicesBuffer.SetData(triangles);
+            }
 
             // メッシュの Bounds に対して過度な巨大セル化を防ぎつつ、閾値範囲の接触点を確実にカバーする適正パディング
             TotalPadding = Mathf.Max(0.03f, maxThreshold + 0.015f);
@@ -80,19 +103,19 @@ namespace Features.HapticsCollision.Processors
             CellSize = new Vector3(gridSize.x / (float)CellResolution, gridSize.y / (float)CellResolution, gridSize.z / (float)CellResolution);
 
             // 1. Clear Grid
-            computeShader.SetBuffer(kernelClearGrid, "GridBuffer", _gridBuffer);
-            computeShader.SetInts("GridResolution", GridResolution);
+            computeShader.SetBuffer(kernelClearGrid, _gridBufferId, _gridBuffer);
+            computeShader.SetInts(_gridResolutionId, GridResolution);
             computeShader.Dispatch(kernelClearGrid, Mathf.CeilToInt(TotalCells / 256.0f), 1, 1);
 
             // 2. Build Grid
-            computeShader.SetBuffer(kernelBuildGrid, "GridBuffer", _gridBuffer);
-            computeShader.SetBuffer(kernelBuildGrid, "MeshVerticesBuffer", _meshVerticesBuffer);
-            computeShader.SetBuffer(kernelBuildGrid, "MeshIndicesBuffer", _meshIndicesBuffer);
-            computeShader.SetInt("MeshTrianglesCount", trianglesCount);
-            computeShader.SetMatrix("LocalToWorldMatrix", targetTransform.localToWorldMatrix);
-            computeShader.SetVector("GridBoundsMin", GridMin);
-            computeShader.SetVector("GridCellSize", CellSize);
-            computeShader.SetInts("GridResolution", GridResolution);
+            computeShader.SetBuffer(kernelBuildGrid, _gridBufferId, _gridBuffer);
+            computeShader.SetBuffer(kernelBuildGrid, _meshVerticesBufferId, _meshVerticesBuffer);
+            computeShader.SetBuffer(kernelBuildGrid, _meshIndicesBufferId, _meshIndicesBuffer);
+            computeShader.SetInt(_meshTrianglesCountId, trianglesCount);
+            computeShader.SetMatrix(_localToWorldMatrixId, targetTransform.localToWorldMatrix);
+            computeShader.SetVector(_gridBoundsMinId, GridMin);
+            computeShader.SetVector(_gridCellSizeId, CellSize);
+            computeShader.SetInts(_gridResolutionId, GridResolution);
 
             computeShader.Dispatch(kernelBuildGrid, Mathf.CeilToInt(trianglesCount / 256.0f), 1, 1);
         }

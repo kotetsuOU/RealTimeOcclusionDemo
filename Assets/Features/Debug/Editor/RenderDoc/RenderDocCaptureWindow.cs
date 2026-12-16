@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using RealTimeOcclusion.DebugTools;
 using UnityEditor;
 using UnityEngine;
 
@@ -14,6 +15,7 @@ namespace RealTimeOcclusion.EditorTools
     {
         private const string DelaySecondsPrefKey = "RealTimeOcclusion.RenderDocCaptureWindow.DelaySeconds";
         private const string LauncherRelativePath = "Tools/LaunchUnityWithRenderDoc.bat";
+        private const string SpecLauncherRelativePath = "Tools/LaunchSpecBuildWithRenderDoc.bat";
         private const float MinDelaySeconds = 0.5f;
         private const float MaxDelaySeconds = 10.0f;
 
@@ -24,6 +26,11 @@ namespace RealTimeOcclusion.EditorTools
         private int _selectedTargetIndex;
         private float _delaySeconds = 3.0f;
         private bool _delayCaptureFullContent;
+
+        private bool _showSpecModeSection = true;
+        private bool _showMutedItemsList;
+        private bool _showStandaloneBuildSection = true;
+        private Vector2 _scrollPosition;
 
         private bool _isDelayRunning;
         private double _delayStartTime;
@@ -40,7 +47,7 @@ namespace RealTimeOcclusion.EditorTools
         public static void OpenWindow()
         {
             RenderDocCaptureWindow window = GetWindow<RenderDocCaptureWindow>("RenderDoc Capture");
-            window.minSize = new Vector2(340f, 340f);
+            window.minSize = new Vector2(360f, 480f);
             window.Show();
         }
 
@@ -56,24 +63,35 @@ namespace RealTimeOcclusion.EditorTools
 
         private void OnGUI()
         {
-            DrawStatusSection();
-            EditorGUILayout.Space(6f);
-
-            EditorWindow currentTarget = DrawTargetSection();
-            EditorGUILayout.Space(6f);
-
-            DrawImmediateCaptureSection(currentTarget);
-            EditorGUILayout.Space(6f);
-
-            DrawDelayCaptureSection(currentTarget);
-            EditorGUILayout.Space(6f);
-
-            DrawLauncherHelperSection();
-
-            if (!string.IsNullOrEmpty(_lastStatusMessage))
+            using (EditorGUILayout.ScrollViewScope scrollView = new EditorGUILayout.ScrollViewScope(_scrollPosition))
             {
+                _scrollPosition = scrollView.scrollPosition;
+
+                DrawStatusSection();
                 EditorGUILayout.Space(6f);
-                EditorGUILayout.HelpBox(_lastStatusMessage, _lastStatusType);
+
+                EditorWindow currentTarget = DrawTargetSection();
+                EditorGUILayout.Space(6f);
+
+                DrawImmediateCaptureSection(currentTarget);
+                EditorGUILayout.Space(6f);
+
+                DrawDelayCaptureSection(currentTarget);
+                EditorGUILayout.Space(8f);
+
+                DrawSpecProfilingSection();
+                EditorGUILayout.Space(8f);
+
+                DrawStandaloneSpecBuildSection();
+                EditorGUILayout.Space(8f);
+
+                DrawLauncherHelperSection();
+
+                if (!string.IsNullOrEmpty(_lastStatusMessage))
+                {
+                    EditorGUILayout.Space(6f);
+                    EditorGUILayout.HelpBox(_lastStatusMessage, _lastStatusType);
+                }
             }
         }
 
@@ -242,11 +260,192 @@ namespace RealTimeOcclusion.EditorTools
             }
         }
 
+        private void DrawSpecProfilingSection()
+        {
+            _showSpecModeSection = EditorGUILayout.Foldout(
+                _showSpecModeSection,
+                "Spec Profiling Mode (案 A: Editor 一時停止)",
+                true,
+                EditorStyles.foldoutHeader);
+
+            if (!_showSpecModeSection)
+            {
+                return;
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                bool isActive = EditorSpecProfilingController.IsActive;
+                if (isActive)
+                {
+                    EditorGUILayout.HelpBox(
+                        $"Spec Mode 適用中（SceneView 隠蔽: {EditorSpecProfilingController.HiddenSceneViewCount} / " +
+                        $"Gizmos OFF: {EditorSpecProfilingController.DisabledGizmoSceneViewCount} / " +
+                        $"ランタイム停止: {EditorSpecProfilingController.RuntimeMutedCount} 件）",
+                        MessageType.Info);
+
+                    if (EditorSpecProfilingController.StandaloneSceneViewCount > 0)
+                    {
+                        EditorGUILayout.HelpBox(
+                            $"単独ペインの SceneView が {EditorSpecProfilingController.StandaloneSceneViewCount} 個あるためタブ切替で隠せませんでした。" +
+                            "このウィンドウ等を SceneView と同じ領域にドッキングするか、SceneView タブを閉じると完全に描画停止できます。",
+                            MessageType.Warning);
+                    }
+                }
+                else
+                {
+                    EditorGUILayout.HelpBox(
+                        "シーンを変更せず、Play 中だけ SceneView・Gizmos・Selection・補助カメラを一時停止します。",
+                        MessageType.None);
+                }
+
+                string toggleLabel = isActive
+                    ? "Restore Normal Debug State (Spec Mode OFF)"
+                    : "Enable Spec Profiling Mode (Spec Mode ON)";
+
+                if (GUILayout.Button(toggleLabel, GUILayout.Height(26f)))
+                {
+                    if (isActive)
+                    {
+                        EditorSpecProfilingController.Restore();
+                        SetStatus("Spec Mode を解除し、通常状態へ復元しました。", MessageType.Info);
+                    }
+                    else
+                    {
+                        EditorSpecProfilingController.Activate();
+                        SetStatus(
+                            $"Spec Mode を適用しました（SceneView 隠蔽: {EditorSpecProfilingController.HiddenSceneViewCount}, " +
+                            $"Gizmos OFF: {EditorSpecProfilingController.DisabledGizmoSceneViewCount}, " +
+                            $"ランタイム停止: {EditorSpecProfilingController.RuntimeMutedCount} 件）。",
+                            MessageType.Info);
+                    }
+                }
+
+                EditorGUILayout.Space(4f);
+                EditorSpecProfilingController.AutoApplyOnPlay = EditorGUILayout.ToggleLeft(
+                    "Play 開始時に自動で Spec Mode を ON",
+                    EditorSpecProfilingController.AutoApplyOnPlay);
+
+                using (new EditorGUI.DisabledScope(isActive))
+                {
+                    EditorSpecProfilingController.HideSceneViewBySwitchingTab = EditorGUILayout.ToggleLeft(
+                        "SceneView タブを裏に隠す",
+                        EditorSpecProfilingController.HideSceneViewBySwitchingTab);
+                    EditorSpecProfilingController.DisableSceneViewGizmos = EditorGUILayout.ToggleLeft(
+                        "SceneView Gizmos OFF",
+                        EditorSpecProfilingController.DisableSceneViewGizmos);
+                    EditorSpecProfilingController.ClearSelection = EditorGUILayout.ToggleLeft(
+                        "Selection クリア (Camera Preview 停止)",
+                        EditorSpecProfilingController.ClearSelection);
+                    EditorSpecProfilingController.ApplyRuntimeMute = EditorGUILayout.ToggleLeft(
+                        "補助カメラ・デバッグオブジェクト停止",
+                        EditorSpecProfilingController.ApplyRuntimeMute);
+                }
+
+                IReadOnlyList<string> mutedItems = SpecProfilingRuntimeGate.MutedDescriptions;
+                if (SpecProfilingRuntimeGate.IsActive && mutedItems.Count > 0)
+                {
+                    _showMutedItemsList = EditorGUILayout.Foldout(
+                        _showMutedItemsList,
+                        $"ミュート中オブジェクト一覧 ({mutedItems.Count} 件)",
+                        true);
+                    if (_showMutedItemsList)
+                    {
+                        EditorGUI.indentLevel++;
+                        for (int i = 0; i < mutedItems.Count; i++)
+                        {
+                            EditorGUILayout.LabelField("• " + mutedItems[i], EditorStyles.miniLabel);
+                        }
+                        EditorGUI.indentLevel--;
+                    }
+                }
+
+                if (GUILayout.Button("SpecProfilingSettings を開く / 作成"))
+                {
+                    EditorSpecProfilingController.EnsureAndSelectSettingsAsset();
+                }
+            }
+        }
+
+        private void DrawStandaloneSpecBuildSection()
+        {
+            _showStandaloneBuildSection = EditorGUILayout.Foldout(
+                _showStandaloneBuildSection,
+                "Standalone Spec Build (案 B: ノイズ完全ゼロ)",
+                true,
+                EditorStyles.foldoutHeader);
+
+            if (!_showStandaloneBuildSection)
+            {
+                return;
+            }
+
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                bool buildExists = SpecBuildUtility.SpecBuildExists();
+                EditorGUILayout.LabelField(
+                    "Build Status",
+                    buildExists ? $"Ready ({SpecBuildUtility.GetLastBuildTimeText()})" : "未ビルド",
+                    EditorStyles.miniLabel);
+
+                using (new EditorGUI.DisabledScope(EditorApplication.isPlaying || _isDelayRunning))
+                {
+                    if (GUILayout.Button("Build Spec Player (Win64 Dev)", GUILayout.Height(26f)))
+                    {
+                        bool ok = SpecBuildUtility.TryBuildSpecPlayer(out _, out string message);
+                        SetStatus(message, ok ? MessageType.Info : MessageType.Warning);
+                    }
+                }
+
+                using (new EditorGUI.DisabledScope(!buildExists))
+                {
+                    if (GUILayout.Button("Launch in RenderDoc GUI (.cap)"))
+                    {
+                        bool ok = SpecBuildUtility.TryLaunchInRenderDocGui(out string message);
+                        SetStatus(message, ok ? MessageType.Info : MessageType.Warning);
+                    }
+
+                    if (GUILayout.Button("Launch Direct (F12 Capture)"))
+                    {
+                        bool ok = SpecBuildUtility.TryLaunchDirectWithRenderDocCmd(out string message);
+                        SetStatus(message, ok ? MessageType.Info : MessageType.Warning);
+                    }
+                }
+
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("Open Build Folder"))
+                    {
+                        string exePath = SpecBuildUtility.GetSpecBuildExePath();
+                        if (File.Exists(exePath))
+                        {
+                            EditorUtility.RevealInFinder(exePath);
+                        }
+                        else
+                        {
+                            string buildDir = SpecBuildUtility.GetSpecBuildDir();
+                            Directory.CreateDirectory(buildDir);
+                            EditorUtility.RevealInFinder(buildDir);
+                        }
+                    }
+
+                    string specLauncherPath = GetProjectRelativeFullPath(SpecLauncherRelativePath);
+                    using (new EditorGUI.DisabledScope(!File.Exists(specLauncherPath)))
+                    {
+                        if (GUILayout.Button("Reveal Spec Launcher (.bat)"))
+                        {
+                            EditorUtility.RevealInFinder(specLauncherPath);
+                        }
+                    }
+                }
+            }
+        }
+
         private void DrawLauncherHelperSection()
         {
             EditorGUILayout.LabelField("Launcher Helper (-load-renderdoc)", EditorStyles.boldLabel);
 
-            string launcherFullPath = GetLauncherFullPath();
+            string launcherFullPath = GetProjectRelativeFullPath(LauncherRelativePath);
             bool exists = File.Exists(launcherFullPath);
 
             using (new EditorGUILayout.HorizontalScope())
@@ -351,10 +550,10 @@ namespace RealTimeOcclusion.EditorTools
             _lastStatusType = type;
         }
 
-        private static string GetLauncherFullPath()
+        private static string GetProjectRelativeFullPath(string relativePath)
         {
             string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? string.Empty;
-            return Path.GetFullPath(Path.Combine(projectRoot, LauncherRelativePath));
+            return Path.GetFullPath(Path.Combine(projectRoot, relativePath));
         }
     }
 }

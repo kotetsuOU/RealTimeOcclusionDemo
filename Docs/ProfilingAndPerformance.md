@@ -1,0 +1,216 @@
+# パフォーマンス計測・最適化基盤 (Spec Profiling & Performance) 仕様書
+
+> 📂 **親ノード**: [Wiki.md](./Wiki.md) | 🏷️ **種類**: 🏗️ システム設計書  
+> [RealTimeOcclusion Wiki (ポータル)](./Wiki.md) に戻る
+
+本ドキュメントは、RealTimeOcclusion プロジェクトにおける **RenderDoc キャプチャ基盤**、**Spec 計測モード（Spec Profiling Mode）**、および **v1.1.0 で実施した CPU / GPU / Editor 最適化の設計・仕様・運用手順** を定義します。
+
+---
+
+## 1. 概要
+
+本基盤は、Sony Spatial Reality Display (`SRDisplay`) を含むステレオ描画パイプライン、RealSense 点群処理 (`PointCloudPipeline`)、GPU 衝突判定 (`HCD`)、および超音波触覚出力 (`AUTD`) について、Editor の描画負荷や評価用カメラの影響を切り分けながら定量的に GPU・CPU 性能を計測・改善するために構築されました。
+
+### 主な特徴
+
+* **SRD / GameView 対応 RenderDoc キャプチャ (`RenderDocCaptureWindow`)**: フルスクリーン表示中の `SRD Game View` および通常 `GameView` を対象に、即時キャプチャ、遅延タイマー撮影、およびショートカット (`Ctrl+Shift+F12`) によるフレーム取得を提供します。
+* **非破壊 Editor Spec 計測モード (案 A / `EditorSpecProfilingController`)**: シーンファイル (`*.unity`) を書き換えることなく、Play 開始時に `SceneView` タブ退避、Gizmos 無効化、`Selection` クリア、補助カメラ・デバッグオブジェクトの自動停止を一括適用し、停止時に元の状態へ自動復元します。
+* **ノイズゼロ Standalone Spec ビルド (案 B / `SpecBuildUtility`)**: Unity Editor の `EditorLoop` オーバーヘッドを完全に排除した Windows 64bit Development Build (`RealTimeOcclusionSpec.exe`) の生成、`.cap` ファイル出力、RenderDoc GUI 起動、および `-spec-mode` による自動ミュートを実行します。
+* **Profile Analyzer (`.pdata`) 連携による定量検証**: 定常フレームの `PlayerLoop` / `EditorLoop` / `Render Thread` / `GC.Alloc` を継続的に計測し、URP・`HCD`・`HAP`・RealSense・Editor 常駐処理のボトルネックを解消しています。
+
+---
+
+## 2. 設計思想・アーキテクチャ
+
+### 2.1 ディレクトリ構成
+
+計測・プロファイリング基盤は `Assets/Features/Debug/` 配下（Runtime / Editor 分離）および `Tools/` 配下に配置しています。
+
+```text
+RealTimeOcclusion-unity67/
+├── Assets/
+│   ├── Features/Debug/
+│   │   ├── Editor/
+│   │   │   ├── RenderDoc/
+│   │   │   │   ├── RenderDocCaptureUtility.cs        # GameView / SRD Game View 探索・RenderDoc API 呼び出し
+│   │   │   │   └── RenderDocCaptureWindow.cs         # RenderDoc キャプチャ & Spec Mode 統合 EditorWindow
+│   │   │   └── SpecProfiling/
+│   │   │       ├── EditorSpecProfilingController.cs  # 案 A: Editor UI / 補助オブジェクト一時停止・復元制御
+│   │   │       └── SpecBuildUtility.cs               # 案 B: Standalone Spec ビルド & .cap 生成・RenderDoc 起動
+│   │   └── Scripts/SpecProfiling/
+│   │       ├── SpecProfilingRuntimeGate.cs           # 補助カメラ・DebugOnly・UnityLogger の停止/復元ゲート
+│   │       └── SpecProfilingSettings.cs              # ScriptableObject 設定（Resources 読み込み・既定値提供）
+│   └── Resources/
+│       └── SpecProfilingSettings.asset               # SpecProfilingSettings アセット（任意配置）
+└── Tools/
+    ├── LaunchUnityWithRenderDoc.bat                  # Unity Editor を -load-renderdoc 付きで起動
+    └── LaunchSpecBuildWithRenderDoc.bat              # Standalone Spec ビルドを renderdoccmd capture で起動
+```
+
+### 2.2 クラス相関図
+
+```mermaid
+flowchart TD
+    Window["RenderDocCaptureWindow (EditorWindow)"] -->|"即時/遅延キャプチャ"| CapUtil["RenderDocCaptureUtility"]
+    Window -->|"案 A 適用/復元・設定変更"| EdCtrl["EditorSpecProfilingController"]
+    Window -->|"案 B ビルド/RenderDoc 起動"| BuildUtil["SpecBuildUtility"]
+
+    EdCtrl -->|"Play 状態監視 (InitializeOnLoad)"| Gate["SpecProfilingRuntimeGate (Runtime)"]
+    BuildUtil -->|"ビルド設定・.cap 生成"| Exe["RealTimeOcclusionSpec.exe (-spec-mode)"]
+    Exe -->|"AfterSceneLoad 自動適用"| Gate
+
+    Gate -->|"設定参照"| Settings["SpecProfilingSettings (ScriptableObject)"]
+    CapUtil -->|"CaptureRenderDocScene / FullContent"| Views["SRD Game View / GameView"]
+```
+
+### 2.3 処理フロー
+
+1. **案 A（Editor Spec 計測モード）**:
+   * `EditorSpecProfilingController` は `[InitializeOnLoad]` により `EditorApplication.playModeStateChanged`、`AssemblyReloadEvents.beforeAssemblyReload`、および `EditorApplication.quitting` を監視します。
+   * Play 突入時（または手動適用時）に、各 `SceneView` の `drawGizmos` / `autoRepaintOnSceneChange` の退避と無効化、`DockArea` の別タブへの切り替え、`Selection.objects` のクリア、および `SpecProfilingRuntimeGate.Apply(...)` を実行します。
+   * Play 終了時またはリロード前に `SpecProfilingRuntimeGate.Restore()` と各退避状態の復元を確実に実行します。
+2. **案 B（Standalone Spec 計測ビルド）**:
+   * `SpecBuildUtility.TryBuildSpecPlayer(...)` が現在のアクティブシーンを対象に `Builds/SpecProfile/RealTimeOcclusionSpec.exe`（Windows 64bit Development Build）を出力します。
+   * ビルドしたプレイヤー起動後、`SpecProfilingRuntimeGate.OnAfterSceneLoad()` がコマンドライン引数（`-spec-mode` / `-no-spec-mode`）および `SpecProfilingSettings` を判定し、条件に合致する場合に `SpecProfilingRuntimeGate.Apply(...)` を自動実行します。
+3. **RenderDoc キャプチャ**:
+   * `Tools/LaunchUnityWithRenderDoc.bat` で `-load-renderdoc` を指定して Unity を起動するか、`LaunchSpecBuildWithRenderDoc.bat` で Standalone ビルドを起動します。
+   * Editor 上では `RenderDocCaptureUtility.CollectCaptureTargets(...)` が `SRD Game View` を優先選択し、`GUIView.CaptureRenderDocScene` または `CaptureRenderDocFullContent` を呼び出して 1 フレームを撮影します。
+
+---
+
+## 3. セットアップ・使用方法
+
+### Step 1: RenderDoc ロード状態で Unity を起動する
+
+1. Unity Editor で RenderDoc キャプチャを使用する場合は、事前に `Tools/LaunchUnityWithRenderDoc.bat` を実行して `-load-renderdoc` 付きでプロジェクトを起動します。
+2. メニュー `Tools -> Debug -> RenderDoc -> RenderDoc Capture Window` を開き、`RenderDoc Loaded` が有効であることを確認します。
+3. キーボードショートカット `Ctrl+Shift+F12`（`%#F12`）による即時撮影も利用可能です。
+
+### Step 2: Editor 上で Spec 計測モード（案 A）を有効化する
+
+1. `RenderDoc Capture Window` 内の Spec 計測セクションで、Play 開始時自動適用 (`AutoApplyOnPlay`) または手動適用トグルを ON にします。
+2. 必要に応じて、タブ退避 (`HideSceneViewBySwitchingTab`)、Gizmos 無効化 (`DisableSceneViewGizmos`)、選択解除 (`ClearSelection`)、ランタイムミュート (`ApplyRuntimeMute`) を調整します。
+3. Play モードを開始し、停止時に補助カメラや `SceneView` 状態が元の設定へ自動復元されることを確認します。
+
+### Step 3: Standalone Spec ビルド（案 B）で純粋な計測を行う
+
+1. メニュー `Tools -> Debug -> RenderDoc -> Build Spec Profiling Player (Win64 Dev)`、または `RenderDoc Capture Window` 内のビルドボタンを実行し、`Builds/SpecProfile/RealTimeOcclusionSpec.exe` を生成します。
+2. `Tools -> Debug -> RenderDoc -> Launch Spec Build in RenderDoc GUI` で RenderDoc GUI 上から起動するか、`Tools/LaunchSpecBuildWithRenderDoc.bat` を実行します。
+3. 実行中に `F12` または `PrintScreen` を押下すると、`Builds/SpecProfile/Captures/` 配下に `.rdc` ファイルが保存されます。
+
+<details>
+<summary>補助バッチスクリプトおよびコマンドライン起動例</summary>
+
+* **Editor を RenderDoc ロード状態で起動**:
+  ```bat
+  Tools\LaunchUnityWithRenderDoc.bat
+  ```
+* **Standalone Spec ビルドを `renderdoccmd capture` 経由で起動（ミュート有効）**:
+  ```bat
+  Tools\LaunchSpecBuildWithRenderDoc.bat
+  ```
+* **Standalone Spec ビルド単体起動時にミュートを一時無効化**:
+  ```bat
+  Builds\SpecProfile\RealTimeOcclusionSpec.exe -no-spec-mode
+  ```
+
+</details>
+
+### Step 4: Profile Analyzer (`.pdata`) による定量計測
+
+1. Unity Profiler で対象区間を記録したのち、Profile Analyzer ウィンドウから `Pull Data` を実行し、`ProfileAnalyzer/` 配下へ `.pdata` ファイルを保存します。
+2. 定常フレーム（起動直後のスパイクを除いた区間）において、`TotalFrame`、`PlayerLoop`、`EditorLoop`、`PlayerLoop GC`、および Render Thread の `Gfx.InitializeBuffer` 発生回数を確認し、最適化前後の差分を検証します。
+
+---
+
+## 4. 仕様・パラメータ詳細
+
+### 4.1 `SpecProfilingSettings` 設定項目
+
+`Assets/Resources/SpecProfilingSettings.asset` が存在しない場合は、`SpecProfilingSettings.LoadOrCreateDefault()` がメモリ上の既定値インスタンスを生成します。
+
+| プロパティ名 | 型 | 既定値 | 説明 |
+|:---|:---|:---|:---|
+| `enableInStandaloneBuild` | `bool` | `true` | Standalone ビルド起動時に Spec 計測ミュートを自動適用するかどうかを指定します。 |
+| `requireSpecArgInStandaloneBuild` | `bool` | `false` | `true` の場合、`-spec-mode` 引数指定時のみ Standalone でミュートを適用します。 |
+| `disableEvaluationCameras` | `bool` | `true` | 名前に `SICESI` または `OPE` を含む補助・評価用 `Camera` を自動無効化します。 |
+| `disableDebugOnlyRoot` | `bool` | `false` | シーン内の `DebugOnly` ルート `GameObject` を丸ごと非アクティブ化します。 |
+| `muteUnityLoggerDuringSpec` | `bool` | `false` | 計測中に `Debug.unityLogger.logEnabled` を `false` に切り替えます。 |
+| `disabledGameObjectNames` | `string[]` | `SICESISceneCameraAdditional`, `SICESISceneCamera`, `PointCloudViewerController`, `PCV_Analysis`, `OccupancyPatternExperiment` | 完全一致で非アクティブ化するデバッグ・評価用 `GameObject` 名の一覧です。 |
+| `disabledBehaviourTypeNames` | `string[]` | `HCD_DebugVisualizer` | 型名一致で無効化する `Behaviour` コンポーネント名の一覧です。 |
+
+### 4.2 `EditorSpecProfilingController` (`EditorPrefs`) 設定項目
+
+| プロパティ名 | `EditorPrefs` キー | 既定値 | 説明 |
+|:---|:---|:---|:---|
+| `AutoApplyOnPlay` | `RealTimeOcclusion.SpecProfiling.AutoApplyOnPlay` | `false` | Play 開始時に Spec 計測モードを自動適用するかどうかを制御します。 |
+| `HideSceneViewBySwitchingTab` | `RealTimeOcclusion.SpecProfiling.HideSceneView` | `true` | 同一 `DockArea` 内に別タブがある `SceneView` を裏タブへ退避します。 |
+| `DisableSceneViewGizmos` | `RealTimeOcclusion.SpecProfiling.DisableGizmos` | `true` | すべての `SceneView` の Gizmos 描画と自動再描画を停止します。 |
+| `ClearSelection` | `RealTimeOcclusion.SpecProfiling.ClearSelection` | `true` | `Selection` をクリアして Camera Preview や `OnDrawGizmosSelected` の負荷を抑止します。 |
+| `ApplyRuntimeMute` | `RealTimeOcclusion.SpecProfiling.ApplyRuntimeMute` | `true` | Editor Play 中に `SpecProfilingRuntimeGate.Apply(...)` を実行します。 |
+
+### 4.3 Standalone コマンドライン引数
+
+| 引数 | 動作 | 優先度 |
+|:---|:---|:---|
+| `-spec-mode` | `SpecProfilingSettings` の条件に関わらず `SpecProfilingRuntimeGate.Apply` を適用します。 | 高 |
+| `-no-spec-mode` | Standalone ビルド起動時の自動ミュートを強制スキップします。 | 最優先 |
+
+### 4.4 v1.1.0 パフォーマンス最適化項目一覧
+
+| 対象領域 | 主な最適化内容 | 主な変更ファイル |
+|:---|:---|:---|
+| **URP / 描画設定** | `URP-HighFidelity-Renderer_PCD` を Forward+ から Forward へ変更し、未使用の MSAA・Shadow・VolumeFramework 自動更新 (`ViaScripting`)・RenderPass 設定 (`NativeRenderPass`)・`QualitySettings` の AA / LODCrossFade を無効化 | `URP-HighFidelity.asset`, `URP-HighFidelity-Renderer_PCD.asset`, `QualitySettings.asset` |
+| **点群・SRD・ゼロ GC** | RealSense のゼロコピーメインスレッド GPU アップロード、`AppLogger` / `SRD` コールバック / `PCD` パス / `HCD` / `HAP` の毎フレーム GC 割り当て排除 | `RsIntegratedPointCloudProcessor.cs`, `PCDComputePassBuilder.cs`, `HCD_ClusterDecoder.cs`, `HAP_FociGenerator.cs` 等 |
+| **GPU バッファ再確保解消** | `HCD_DistanceProcessor` の `_resultBuffer` および `_targetPositionsBuffer` を「毎フレーム一致比較 (`!=`)」から「容量不足時のみ拡張する grow-only 方式」へ変更し、`Gfx.InitializeBuffer` 詰まりを完全に解消 | `HCD_DistanceProcessor.cs` |
+| **Editor 軽量化** | `OPE_ReCaptureTrigger` の `File.Exists` ポーリングを 1 秒間隔へ間引き、`EXP_ExperimentControlWindow` を Play 中約 10Hz 更新＋参照キャッシュ化、`PR_BoneDetector` の Edit Mode 同期を Transform 変化時のみ実行 | `OPE_ReCaptureTrigger.cs`, `EXP_ExperimentControlWindow.cs`, `PR_BoneDetector.cs` |
+| **パッケージ & Play 高速化** | 未使用パッケージ（`com.unity.collab-proxy`, `com.unity.visualscripting`, `com.unity.multiplayer.center`）を削除し、`EditorSettings` で Enter Play Mode 時の Domain Reload を無効化（`m_EnterPlayModeOptions: 1`） | `Packages/manifest.json`, `ProjectSettings/EditorSettings.asset` |
+
+<details>
+<summary>Profile Analyzer (.pdata) による v1.1.0 定量計測結果（修正前後比較）</summary>
+
+Editor 上で Profile Analyzer 記録を実行した状態における定常フレーム（起動直後および 50ms 超の初期スパイクを除外）の計測結果です。
+
+| 指標 | `tmp0.pdata`（`HCD` バッファ修正前 / 1,719 f） | バッファ修正直後（1,899 f） | パッケージ削除・Domain Reload 無効化後 (`tmp2.pdata` / 1,895 f) |
+|:---|---:|---:|---:|
+| **Render Thread `Gfx.InitializeBuffer` 発生率** | 1,640 / 1,719 f (95.4%) | **0 / 1,899 f (0.0%)** | **0 / 1,895 f（定常区間）** |
+| **Render Thread `Gfx.InitializeBuffer` (mean)** | `9.731 ms` | **`0.000 ms`** | **`0.000 ms`（定常区間）** |
+| **`TotalFrame` (med / mean / p95)** | `16.842 / 17.487 / 24.573 ms` | **`11.618 / 12.080 / 16.649 ms`** | **`12.302 / 12.669 / 17.597 ms`** |
+| **`PlayerLoop` (med / mean)** | `3.892 / 4.074 ms` | **`3.308 / 3.439 ms`** | **`3.496 / 3.703 ms`** |
+| **`EditorLoop` (med / mean)** | `12.659 / 13.344 ms` | **`7.675 / 8.201 ms`** | **`8.121 / 8.467 ms`** |
+| **`PlayerLoop GC` (med / mean)** | `318 / 40,622 B/f` | **`278 / 2,356 B/f`** | **`278 / 3,883 B/f`** |
+| **`Plastic SCM` 常駐スレッド** | あり | あり | **消滅 (`False`)** |
+
+* `HCD_DistanceProcessor` の grow-only 化により、Render Thread で発生していた約 `9.75 ms/f` のバッファ初期化待機が完全に解消しました。
+* `tmp2.pdata` では 2 回目 Play 切替直後の 4 フレーム（`f=1298〜1302`）でのみ初期化用バッファ確保が発生し、その後の定常フレームは `Gfx.InitializeBuffer` ゼロで安定動作することを確認しています。
+
+</details>
+
+---
+
+## 5. デバッグ・留意事項
+
+### 5.1 統制ログシステム (`AppLogManager`) との連携
+
+* Spec Profiling および RenderDoc ツール群自体には `[AppLoggable]` 属性や `AppLogManager` サブトリガーは登録していません。
+* 本番・計測用途で Unity 標準ログ出力自体を抑止したい場合は、`SpecProfilingSettings.muteUnityLoggerDuringSpec` を有効化することで `Debug.unityLogger.logEnabled` を一時的に `false` へ切り替えられます。
+* ランタイム各モジュールのログ制御仕様については、[Logging.md](./Logging.md) を参照してください。
+
+### 5.2 Enter Play Mode (`Disable Domain Reload`) 運用時の留意事項
+
+* `ProjectSettings/EditorSettings.asset` では `m_EnterPlayModeOptionsEnabled: 1` および `m_EnterPlayModeOptions: 1`（`Reload Domain: OFF` / `Reload Scene: ON`）を設定しています。
+* この設定により Play 開始時の Domain Reload が省略され高速化しますが、C# の `static` フィールド・イベント・キャッシュは Play 終了後もメモリ上に残ります。
+* 新規クラスに可変な `static` 状態を追加する場合は、`OnDestroy` / `OnDisable` での確実なクリア、または `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]` による明示的な初期化を実装してください。
+
+<details>
+<summary>トラブルシューティング</summary>
+
+1. **`RenderDoc Capture Window` で `RenderDoc Loaded` が無効のままになる場合**:
+   * Unity Hub から直接起動すると `-load-renderdoc` が付与されないため、必ず `Tools/LaunchUnityWithRenderDoc.bat` から起動してください。
+   * `UNITY_EDITOR_EXE` 環境変数を設定すると任意の `Unity.exe` パスを指定できます。
+2. **Standalone ビルドで本来残したいオブジェクトが非表示になる場合**:
+   * `SpecProfilingSettings.asset` の `disabledGameObjectNames` / `disableEvaluationCameras` / `disableDebugOnlyRoot` を調整するか、起動時に `-no-spec-mode` を付与して切り分けてください。
+3. **2 回目以降の Play で `static` 状態起因の不具合が出た場合**:
+   * 一時切り分けとして `Edit -> Project Settings -> Editor -> Enter Play Mode Settings` で `Reload Domain` を有効に戻すか、対象クラスの `static` フィールドを `SubsystemRegistration` でリセットしてください。
+
+</details>

@@ -34,6 +34,11 @@ namespace Core.Debug
 
         public DebugSettings settings = new DebugSettings();
         private URPMatrixDebugPass _debugPass;
+#if UNITY_6000_5_OR_NEWER
+        private readonly Dictionary<EntityId, bool> _eyeCameraCache = new Dictionary<EntityId, bool>();
+#else
+        private readonly Dictionary<int, bool> _eyeCameraCache = new Dictionary<int, bool>();
+#endif
 
         public void RegisterLogTriggers(LogCategoryGroup group, HashSet<string> existingLabels)
         {
@@ -65,6 +70,7 @@ namespace Core.Debug
 
         public override void Create()
         {
+            _eyeCameraCache.Clear();
             _debugPass = new URPMatrixDebugPass(this, settings);
         }
 
@@ -79,9 +85,20 @@ namespace Core.Debug
 
             if (settings.filterSRDEyeCamerasOnly)
             {
-                string camName = renderingData.cameraData.camera.name;
-                if (!camName.Contains("LeftEyeCamera") && !camName.Contains("RightEyeCamera"))
-                    return;
+                Camera cam = renderingData.cameraData.camera;
+                if (cam == null) return;
+#if UNITY_6000_5_OR_NEWER
+                EntityId id = cam.GetEntityId();
+#else
+                int id = cam.GetInstanceID();
+#endif
+                if (!_eyeCameraCache.TryGetValue(id, out bool isEye))
+                {
+                    string camName = cam.name;
+                    isEye = camName.Contains("LeftEyeCamera") || camName.Contains("RightEyeCamera");
+                    _eyeCameraCache[id] = isEye;
+                }
+                if (!isEye) return;
             }
 
             renderer.EnqueuePass(_debugPass);
@@ -103,10 +120,12 @@ namespace Core.Debug
 #if UNITY_6000_0_OR_NEWER
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
+            if (Time.frameCount % 60 != 0) return;
+
             UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
             UniversalRenderingData renderingData = frameData.Get<UniversalRenderingData>();
 
-            if ((AppLogger.IsEnabled(_owner, URPMatrixDebugFeature.TagURPMatrixDebug) || AppLogger.IsEnabled(URPMatrixDebugFeature.TagURPMatrixDebug)) && Time.frameCount % 60 == 0)
+            if (AppLogger.IsEnabled(_owner, URPMatrixDebugFeature.TagURPMatrixDebug) || AppLogger.IsEnabled(URPMatrixDebugFeature.TagURPMatrixDebug))
             {
                 LogURPPassState(cameraData.camera, cameraData.GetViewMatrix(), cameraData.GetProjectionMatrix(), renderingData.cullResults);
             }
@@ -114,7 +133,9 @@ namespace Core.Debug
 #else
         public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
         {
-            if ((AppLogger.IsEnabled(_owner, URPMatrixDebugFeature.TagURPMatrixDebug) || AppLogger.IsEnabled(URPMatrixDebugFeature.TagURPMatrixDebug)) && Time.frameCount % 60 == 0)
+            if (Time.frameCount % 60 != 0) return;
+
+            if (AppLogger.IsEnabled(_owner, URPMatrixDebugFeature.TagURPMatrixDebug) || AppLogger.IsEnabled(URPMatrixDebugFeature.TagURPMatrixDebug))
             {
                 LogURPPassState(renderingData.cameraData.camera, renderingData.cameraData.GetViewMatrix(), renderingData.cameraData.GetProjectionMatrix(), renderingData.cullResults);
             }

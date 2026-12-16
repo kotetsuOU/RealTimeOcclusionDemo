@@ -48,7 +48,7 @@ internal class PCDBlitPassBuilder
             }
 
             builder.SetRenderAttachment(data.cameraTarget, 0, AccessFlags.ReadWrite);
-            builder.SetRenderFunc((BlitPassData passData, RasterGraphContext context) =>
+            builder.SetRenderFunc(static (BlitPassData passData, RasterGraphContext context) =>
             {
                 Blitter.BlitTexture(context.cmd, passData.sourceImage, new Vector2(1, 1), 0.0f, false);
             });

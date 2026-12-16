@@ -114,9 +114,10 @@ public abstract class HAP_BaseObjectHapticsController : MonoBehaviour
     /// </summary>
     public virtual bool HasActiveTargets()
     {
-        foreach (var info in TargetInfos)
+        var infos = TargetInfos;
+        for (int i = 0; i < infos.Count; i++)
         {
-            if (IsTargetActive(info))
+            if (IsTargetActive(infos[i]))
             {
                 return true;
             }
@@ -131,6 +132,20 @@ public abstract class HAP_BaseObjectHapticsController : MonoBehaviour
     public virtual List<HAP_FociGenerator.ClusterFociData> GetHapticsTargets(float defaultIntensityPascal, Vector3 offset)
     {
         return HAP_ObjectFociGenerator.Generate(this, defaultIntensityPascal, offset);
+    }
+
+    /// <summary>
+    /// ハプティクス照射用のターゲット座標を単一パスで収集し、呼び出し元のリストへ格納します。
+    /// </summary>
+    public virtual bool CollectHapticsTargets(float defaultIntensityPascal, Vector3 offset, List<HAP_FociGenerator.ClusterFociData> destination)
+    {
+        destination.Clear();
+        var foci = GetHapticsTargets(defaultIntensityPascal, offset);
+        for (int i = 0; i < foci.Count; i++)
+        {
+            destination.Add(foci[i]);
+        }
+        return destination.Count > 0;
     }
 
     /// <summary>

@@ -237,15 +237,23 @@ public class PCDRenderPass : ScriptableRenderPass
             renderGraph, preData, _settings, resources, _bufferManager, 
             _staticMeshCounterBuffer, _kernels, _computeShader, _stages);
 
-        // 4. デバッグ読み戻しパスの登録
-        _debugManager.EnqueueReadbackPasses(
-            renderGraph, _settings, resources,
-            preData.ScreenWidth, preData.ScreenHeight,
-            outHandles.occlusionValueMap,
-            outHandles.integratedDepthMap,
-            outHandles.neighborhoodMap,
-            outHandles.neighborCountMap,
-            GetMethodPrefix());
+        // 4. デバッグ読み戻しパスの登録（記録フラグが有効な場合のみ文字列生成とパス登録を行う）
+        bool needsDebugReadback = _settings.recordOcclusionDebugMap
+            || _settings.recordPixelTagMap
+            || _settings.recordIntegratedDepthMap
+            || _settings.recordNeighborhoodMap
+            || _settings.recordNeighborCountMap;
+        if (needsDebugReadback)
+        {
+            _debugManager.EnqueueReadbackPasses(
+                renderGraph, _settings, resources,
+                preData.ScreenWidth, preData.ScreenHeight,
+                outHandles.occlusionValueMap,
+                outHandles.integratedDepthMap,
+                outHandles.neighborhoodMap,
+                outHandles.neighborCountMap,
+                GetMethodPrefix());
+        }
 
         // 5. 最終画像をカメラに描画する Blit パスの登録
         _blitPassBuilder.EnqueueBlitPass(renderGraph, preData.ResourceData, _settings, outHandles);

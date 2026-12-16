@@ -1,5 +1,6 @@
 #pragma warning disable 0618, 0672
 
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -30,9 +31,15 @@ namespace SRD.Core
 
         public FeatureSettings settings = new FeatureSettings();
         private SRDMirrorCullingPass _cullingPass;
+#if UNITY_6000_5_OR_NEWER
+        private readonly Dictionary<EntityId, bool> _eyeCameraCache = new Dictionary<EntityId, bool>();
+#else
+        private readonly Dictionary<int, bool> _eyeCameraCache = new Dictionary<int, bool>();
+#endif
 
         public override void Create()
         {
+            _eyeCameraCache.Clear();
             _cullingPass = new SRDMirrorCullingPass(settings);
         }
 
@@ -43,9 +50,20 @@ namespace SRD.Core
 
             if (settings.filterSRDEyeCamerasOnly)
             {
-                string camName = renderingData.cameraData.camera.name;
-                if (!camName.Contains("LeftEyeCamera") && !camName.Contains("RightEyeCamera"))
-                    return;
+                Camera cam = renderingData.cameraData.camera;
+                if (cam == null) return;
+#if UNITY_6000_5_OR_NEWER
+                EntityId id = cam.GetEntityId();
+#else
+                int id = cam.GetInstanceID();
+#endif
+                if (!_eyeCameraCache.TryGetValue(id, out bool isEye))
+                {
+                    string camName = cam.name;
+                    isEye = camName.Contains("LeftEyeCamera") || camName.Contains("RightEyeCamera");
+                    _eyeCameraCache[id] = isEye;
+                }
+                if (!isEye) return;
             }
 
             renderer.EnqueuePass(_cullingPass);
