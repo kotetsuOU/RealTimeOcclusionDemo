@@ -1,4 +1,4 @@
-﻿// Data Structures
+// Data Structures
 #ifndef PCD_OCCLUSION_DATA_INCLUDED
 #define PCD_OCCLUSION_DATA_INCLUDED
 
@@ -152,6 +152,8 @@ int _PullPushCurrentLevel;
 int _PullPushIsBaseLevel;
 
 int _MorphKernelHalfSize;
+int _NeighborhoodSourceMode;             // 0: _MinSearchLevel, 1: _FilteredGridLevelMap, 2: _FinalNeighborhoodSizeMap
+int _InPlaceOcclusion;                   // 0: _ColorMap -> _OcclusionResultMap_RW, 1: _OcclusionResultMap_RW へ In-place 書き込み
 
 #if defined(GRID_SIZE_8)
     #define GRID_SIZE 8u

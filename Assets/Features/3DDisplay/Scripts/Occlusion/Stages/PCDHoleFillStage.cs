@@ -51,6 +51,7 @@ internal class PCDHoleFillStage : IPCDPipelineStage
         cmd.SetComputeTextureParam(cs, k.FillHoles, PCDShaderConstants.OcclusionResultMap_RW, r.OcclusionResultMap);
         cmd.SetComputeTextureParam(cs, k.FillHoles, PCDShaderConstants.OriginMap_RW, r.DebugDisplayMap);
         cmd.SetComputeTextureParam(cs, k.FillHoles, PCDShaderConstants.FinalNeighborhoodSizeMap, ctx.ActiveNeighborhoodSizeMap);
+        cmd.SetComputeTextureParam(cs, k.FillHoles, PCDShaderConstants.FilteredGridLevelMap, r.FilteredGridLevelMap);
         cmd.DispatchCompute(cs, k.FillHoles, ctx.ThreadGroupsX, ctx.ThreadGroupsY, 1);
     }
 
@@ -185,6 +186,7 @@ internal class PCDHoleFillStage : IPCDPipelineStage
         cmd.SetComputeTextureParam(cs, kernelId, PCDShaderConstants.MorphColorOut_RW, colorOut);
         cmd.SetComputeTextureParam(cs, kernelId, PCDShaderConstants.MorphTypeOut_RW, typeOut);
         cmd.SetComputeTextureParam(cs, kernelId, PCDShaderConstants.FinalNeighborhoodSizeMap, ctx.ActiveNeighborhoodSizeMap);
+        cmd.SetComputeTextureParam(cs, kernelId, PCDShaderConstants.FilteredGridLevelMap, r.FilteredGridLevelMap);
 
         // ピラミッドテクスチャをバインド（ループ化）
         for (int i = 0; i < PCDShaderConstants.PYRAMID_LEVELS; i++)

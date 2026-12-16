@@ -1,4 +1,4 @@
-﻿// =============================================================================
+// =============================================================================
 // PCDShaderConstants.cs
 // -----------------------------------------------------------------------------
 // コンピュートシェーダーで使用するすべてのプロパティIDをキャッシュする静的クラス。
@@ -100,6 +100,8 @@ internal static class PCDShaderConstants
     // =====================================================================
     public static readonly int CorrectedNeighborhoodSizeMap_RW = Shader.PropertyToID("_CorrectedNeighborhoodSizeMap_RW");
     public static readonly int FinalNeighborhoodSizeMap = Shader.PropertyToID("_FinalNeighborhoodSizeMap");
+    public static readonly int NeighborhoodSourceMode = Shader.PropertyToID("_NeighborhoodSourceMode");
+    public static readonly int InPlaceOcclusion = Shader.PropertyToID("_InPlaceOcclusion");
 
     /// <summary> 深度ピラミッド読み取り用 (L1〜L6)。インデックス0=L1。 </summary>
     public static readonly int[] DepthPyramidRead = new int[]

@@ -51,6 +51,8 @@ internal class PCDComputePassBuilder
             ctx.HasVirtualDepth = preData.HasVirtualDepth;
             ctx.HasVirtualObjects = preData.HasVirtualObjects;
             ctx.IsHalfMirrorEnabled = preData.IsHalfMirrorEnabled;
+            bool useInPlaceOcclusion = PCDResourceRequirements.CanUseInPlaceOcclusion(settings);
+            ctx.UseInPlaceOcclusion = useInPlaceOcclusion;
             ctx.StaticMeshCounterBuffer = staticMeshCounterBuffer;
 
             // --- バッファの設定 ---
@@ -127,7 +129,8 @@ internal class PCDComputePassBuilder
             }
 
             bool useHoleFilling = settings.holeFillingMethod != PCDRendererFeature.PCD_HoleFillingMethod.None;
-            outHandles.finalImage = renderGraph.ImportTexture(useHoleFilling ? resources.FinalImage : resources.OcclusionResultMap);
+            outHandles.finalImage = renderGraph.ImportTexture(
+                useInPlaceOcclusion ? resources.ColorMap : (useHoleFilling ? resources.FinalImage : resources.OcclusionResultMap));
 
             // --- Compute 実行関数の登録 (static ラムダにより毎フレームのクロージャ GC を抑止) ---
             builder.SetRenderFunc(static (PCDPipelineContext passCtx, UnsafeGraphContext graphCtx) =>
