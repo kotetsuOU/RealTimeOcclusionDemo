@@ -121,4 +121,23 @@ float SobelOnPyramidSq(Texture2D<float4> pyramidTex, uint2 uv)
     return Gx * Gx + Gy * Gy;
 }
 
+// ==========================================
+// 近傍探索レベル取得
+// _NeighborhoodSourceMode == 2: 勾配補正済みフル解像度マップを参照
+// _NeighborhoodSourceMode == 1: 4K 展開を省きグリッド単位の平滑化マップを直接参照
+// _NeighborhoodSourceMode == 0: 固定の最小レベルを使用
+// ==========================================
+int SampleNeighborhoodLevel(uint2 fullResUV)
+{
+    if (_NeighborhoodSourceMode == 2)
+    {
+        return (int)_FinalNeighborhoodSizeMap[fullResUV];
+    }
+    if (_NeighborhoodSourceMode == 1)
+    {
+        return max(_MinSearchLevel, _FilteredGridLevelMap[fullResUV / GRID_SIZE]);
+    }
+    return _MinSearchLevel;
+}
+
 #endif // PCD_OCCLUSION_HELPERS_INCLUDED

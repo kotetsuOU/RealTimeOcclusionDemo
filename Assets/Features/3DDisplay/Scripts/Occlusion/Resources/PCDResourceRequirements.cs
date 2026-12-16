@@ -32,8 +32,18 @@ internal readonly struct PCDResourceRequirements
     /// <summary> 密度適応型 LUT 用のグリッド密度ビンマップが必要か </summary>
     public readonly bool DensityAdaptiveLut;
 
+    /// <summary> フル解像度の近傍サイズマップが必要か（勾配補正またはデバッグ記録時） </summary>
+    public readonly bool FullResNeighborhood;
+
+    /// <summary> 独立した OcclusionResultMap が必要か（In-place 不可時） </summary>
+    public readonly bool SeparateOcclusionResult;
+
+    /// <summary> 独立した FinalImage が必要か（ホールフィリング有効時） </summary>
+    public readonly bool FinalImage;
+
     private PCDResourceRequirements(bool debugDisplay, bool occlusionDebug, bool integratedDepth,
-        bool neighborhoodRecord, bool pullPush, bool morphology, bool densityAdaptiveLut)
+        bool neighborhoodRecord, bool pullPush, bool morphology, bool densityAdaptiveLut,
+        bool fullResNeighborhood, bool separateOcclusionResult, bool finalImage)
     {
         DebugDisplay = debugDisplay;
         OcclusionDebug = occlusionDebug;
@@ -42,6 +52,21 @@ internal readonly struct PCDResourceRequirements
         PullPush = pullPush;
         Morphology = morphology;
         DensityAdaptiveLut = densityAdaptiveLut;
+        FullResNeighborhood = fullResNeighborhood;
+        SeparateOcclusionResult = separateOcclusionResult;
+        FinalImage = finalImage;
+    }
+
+    /// <summary>
+    /// Occlusion 結果を ColorMap へ In-place 書き込みできる設定かどうかを判定します。
+    /// </summary>
+    public static bool CanUseInPlaceOcclusion(in PCDRendererFeature.PCDRenderSettings s)
+    {
+        bool noHoleFilling = s.holeFillingMethod == PCDRendererFeature.PCD_HoleFillingMethod.None;
+        bool isLutMode = s.evaluationMode == PCDRendererFeature.PCD_OcclusionEvaluationMode.RotationLUT36
+                      || s.evaluationMode == PCDRendererFeature.PCD_OcclusionEvaluationMode.PatternLUT256;
+        bool hasSoftFade = !isLutMode && s.enableSoftOcclusionFade && s.occlusionFadeWidth > 1e-4f;
+        return noHoleFilling && !hasSoftFade;
     }
 
     /// <summary>
@@ -70,6 +95,10 @@ internal readonly struct PCDResourceRequirements
             && (s.evaluationMode == PCDRendererFeature.PCD_OcclusionEvaluationMode.RotationLUT36
                 || s.evaluationMode == PCDRendererFeature.PCD_OcclusionEvaluationMode.PatternLUT256);
 
+        bool fullResNeighborhood = s.enableGradientCorrection || s.recordNeighborhoodMap;
+        bool separateOcclusionResult = !CanUseInPlaceOcclusion(s);
+        bool finalImage = method != PCDRendererFeature.PCD_HoleFillingMethod.None;
+
         return new PCDResourceRequirements(
             debugDisplay,
             occlusionDebug,
@@ -77,9 +106,12 @@ internal readonly struct PCDResourceRequirements
             s.recordNeighborhoodMap,
             pullPush,
             morphology,
-            densityAdaptiveLut);
+            densityAdaptiveLut,
+            fullResNeighborhood,
+            separateOcclusionResult,
+            finalImage);
     }
 
     /// <summary> すべてのリソースを必要とする安全フォールバック </summary>
-    public static PCDResourceRequirements All => new PCDResourceRequirements(true, true, true, true, true, true, true);
+    public static PCDResourceRequirements All => new PCDResourceRequirements(true, true, true, true, true, true, true, true, true, true);
 }

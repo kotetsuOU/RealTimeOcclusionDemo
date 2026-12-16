@@ -74,6 +74,7 @@ internal class PCDPipelineContext
     public bool HasVirtualDepth;
     public bool HasVirtualObjects;
     public bool IsHalfMirrorEnabled;
+    public bool UseInPlaceOcclusion;
 
     // =========================================================================
     // ユーティリティ

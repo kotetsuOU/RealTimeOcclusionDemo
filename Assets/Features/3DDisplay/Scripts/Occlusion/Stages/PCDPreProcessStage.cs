@@ -1,4 +1,4 @@
-﻿// =============================================================================
+// =============================================================================
 // PCDPreProcessStage.cs
 // -----------------------------------------------------------------------------
 // オクルージョンパイプラインの前段処理を担うステージ。
@@ -184,6 +184,10 @@ internal class PCDPreProcessStage : IPCDPipelineStage
         cmd.DisableShaderKeyword(KEYWORD_GRID_32);
         string activeKeyword = gs == 8 ? KEYWORD_GRID_8 : (gs == 32 ? KEYWORD_GRID_32 : KEYWORD_GRID_16);
         cmd.EnableShaderKeyword(activeKeyword);
+
+        // 近傍サイズ参照元モード (0: _MinSearchLevel固定, 1: グリッド直接参照, 2: フル解像度マップ参照)
+        int neighborhoodSourceMode = s.enableGradientCorrection ? 2 : (s.enableDensityBasedLOD ? 1 : 0);
+        cmd.SetComputeIntParam(cs, PCDShaderConstants.NeighborhoodSourceMode, neighborhoodSourceMode);
     }
 
     // =========================================================================
@@ -315,13 +319,11 @@ internal class PCDPreProcessStage : IPCDPipelineStage
             cmd.DispatchCompute(cs, k.GridMedianFilter, Mathf.Max(1, gridThreadX), Mathf.Max(1, gridThreadY), 1);
         }
 
-        // ステージ8: 勾配補正が無効な場合（またはデバッグ記録時）のみフル解像度展開を行う。
-        // 勾配補正が有効な場合は後続の ApplyGradient が FilteredGridLevelMap を直接サンプリングして
-        // CorrectedNeighborhoodSizeMap に書き込むため、ここでの全画面書き込み (約39MB) はスキップする。
-        if (!s.enableGradientCorrection || s.recordNeighborhoodMap)
+        // ステージ8: デバッグ記録時のみフル解像度展開を行う（勾配補正有効時は後続の ApplyGradient が書き込み、
+        // 勾配補正無効・記録なし時は各ステージが FilteredGridLevelMap を直接参照するため 4K 展開を省略する）。
+        if (s.recordNeighborhoodMap && !s.enableGradientCorrection)
         {
-            var targetMap = s.recordNeighborhoodMap && !s.enableGradientCorrection
-                ? r.NeighborhoodMap : r.CorrectedNeighborhoodSizeMap;
+            var targetMap = r.NeighborhoodMap;
 
             if (s.enableDensityBasedLOD)
             {

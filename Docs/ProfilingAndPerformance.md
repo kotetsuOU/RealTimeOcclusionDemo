@@ -3,7 +3,7 @@
 > 📂 **親ノード**: [Wiki.md](./Wiki.md) | 🏷️ **種類**: 🏗️ システム設計書  
 > [RealTimeOcclusion Wiki (ポータル)](./Wiki.md) に戻る
 
-本ドキュメントは、RealTimeOcclusion プロジェクトにおける **RenderDoc キャプチャ基盤**、**Spec 計測モード（Spec Profiling Mode）**、および **v1.1.0 で実施した CPU / GPU / Editor 最適化の設計・仕様・運用手順** を定義します。
+本ドキュメントは、RealTimeOcclusion プロジェクトにおける **RenderDoc キャプチャ基盤**、**Spec 計測モード（Spec Profiling Mode）**、および **v1.1.0 以降で実施した CPU / GPU / Editor 最適化と PCD 4K GPU / VRAM 帯域最適化の設計・仕様・運用手順** を定義します。
 
 ---
 
@@ -183,6 +183,44 @@ Editor 上で Profile Analyzer 記録を実行した状態における定常フ�
 
 * `HCD_DistanceProcessor` の grow-only 化により、Render Thread で発生していた約 `9.75 ms/f` のバッファ初期化待機が完全に解消しました。
 * `tmp2.pdata` では 2 回目 Play 切替直後の 4 フレーム（`f=1298〜1302`）でのみ初期化用バッファ確保が発生し、その後の定常フレームは `Gfx.InitializeBuffer` ゼロで安定動作することを確認しています。
+
+</details>
+
+### 4.5 PCD 4K GPU / VRAM 帯域最適化一覧と定量計測結果
+
+4K ステレオ描画時の VRAM 消費とメモリ帯域を削減するため、RenderGraph パイプラインおよび `PCDResourcePool` に対して以下の最適化を実施しました（テクスチャメモリ型の詳細仕様は [OcclusionRendering.md](./OcclusionRendering.md) 第 4.6 節を参照してください）。
+
+| 最適化項目 | 主な最適化内容 | 主な変更ファイル |
+|:---|:---|:---|
+| **① 色系マップの `RGBA8_UNorm` 化** | `ColorMap`・`OcclusionResultMap`・`FinalImage`・`DebugDisplayMap`・`MorphColor*` を `R16G16B16A16_SFloat` (`8 B/px`) から `R8G8B8A8_UNorm` (`4 B/px`) へ変更 | `PCDResourcePool.cs` |
+| **② 4K `CalculateNeighborhoodSize` 条件付き廃止** | 勾配補正および近傍記録の無効時、4K 展開パスを省略して `_FilteredGridLevelMap` / `_MinSearchLevel` を直接参照（`_NeighborhoodSourceMode`） | `PCDPreProcessStage.cs`, `PCD_Occlusion_Helpers.hlsl`, `PCDResourceRequirements.cs` |
+| **③ `ComputeOcclusion` In-place 書き込み化** | `holeFillingMethod == None` かつソフトフェード無効時、`ColorMap` を直接書き換えて色コピーと独立出力マップの 4K 確保を省略（`OcclusionResultMap` / `FinalImage` を `PCDOptionalTexture` 化） | `PCDOcclusionStage.cs`, `PCDComputePassBuilder.cs`, `PCD_Occlusion_Kernels_Occlusion.hlsl` |
+| **④-A/B 重複 4K Blit 削減 & URP HDR 無効化** | `PCDComputePassBuilder` で `Write` 依存宣言後、`PCDBlitPassBuilder` で `resourceData.cameraColor` を差し替えて `PCD Blit Pass` を省略し、`URP-HighFidelity.asset` の `m_SupportsHDR` を `0` へ設定 | `PCDComputePassBuilder.cs`, `PCDBlitPassBuilder.cs`, `URP-HighFidelity.asset` |
+
+* **評価条件維持に関する除外判断**: Sony SRD 側のローパスフィルタ省略（`IsPerformancePriorityEnabled`）やレンダースケール変更は、表示品質および評価条件の同一性に影響するため意図的に適用対象外としています。
+
+<details>
+<summary>RenderDoc (.rdc) および Profile Analyzer (.pdata) による 4K VRAM・帯域最適化の定量計測結果</summary>
+
+1. **RenderDoc キャプチャ構造・VRAM 比較（4K 両眼 / ①〜③適用前後）**
+
+| 指標 | ①〜③ 変更前 | ①〜③ 変更後 | 削減効果 |
+|:---|---:|---:|---:|
+| **PCD 大型マップ VRAM 総量** | `516.1 MB`（18 枚） | **`310.5 MB`（14 枚）** | **`-205.6 MB` (`-39.8%`)** |
+| **PCD 4K (`3840×2160`) マップ数（両眼計）** | `12 枚`（`474.6 MB`） | **`8 枚`（`269.0 MB`）** | **`-4 枚` (`-43.3%`)** |
+| **PCD 4K (`480×270`) Dispatch 数 / フレーム** | `6 回` | **`4 回`** | **`-2 回` (`-33.3%`)** |
+
+2. **Profile Analyzer (`.pdata` 定常 `1,949` フレーム) 比較**
+
+| 指標 | ①〜③ 変更前 | ①〜③ 変更後 (`tmp1.pdata`) | ④-A/B 適用後 (`tmp0.pdata`) |
+|:---|---:|---:|---:|
+| **`PCD Blit Pass` 出現数** | あり | あり | **`0`（完全消滅）** |
+| **`WaitPresent` (mean / p95)** | `0.237 / 1.598 ms` | `0.178 / 1.294 ms` | **`0.124 / 0.928 ms`（累計 mean `-47.7%`, p95 `-41.9%`）** |
+| **`RT Active` (med)** | `2.778 ms` | `2.761 ms` | **`2.657 ms`** |
+| **`RT RL self` (med)** | `-` | `1.862 ms` | **`1.735 ms`** |
+| **`PlayerLoop` (med / p95)** | `-` | `2.405 / 4.086 ms` | **`2.358 / 3.820 ms`** |
+| **`TotalFrame` (med)** | `3.960 ms` | `4.054 ms` (`246.7 FPS`) | **`3.984 ms` (`251.0 FPS`)** |
+| **`RT InitBuf` / `PlayerLoop GC` (med)** | `0` / `-` | `0` / `62 B/f` | **`0` / `62 B/f`** |
 
 </details>
 

@@ -1,4 +1,4 @@
-﻿#ifndef PCD_OCCLUSION_KERNELS_OCCLUSION_INCLUDED
+#ifndef PCD_OCCLUSION_KERNELS_OCCLUSION_INCLUDED
 #define PCD_OCCLUSION_KERNELS_OCCLUSION_INCLUDED
 
 #include "PCD_Occlusion_Kernels_Occlusion_SingleDirection.hlsl"
@@ -27,7 +27,10 @@ void ComputeOcclusion(uint3 id : SV_DispatchThreadID)
             _NeighborCountMap_RW[fullResUV] = 0u;
         }
 
-        _OcclusionResultMap_RW[fullResUV] = _ColorMap[fullResUV];
+        if (_InPlaceOcclusion == 0)
+        {
+            _OcclusionResultMap_RW[fullResUV] = _ColorMap[fullResUV];
+        }
         if (_EnableDebugDisplay > 0 && originType == 0u)
             _OriginMap_RW[fullResUV] = float4(0, 0, 0, 1);
         return;
@@ -49,7 +52,10 @@ void ComputeOcclusion(uint3 id : SV_DispatchThreadID)
     // 対象が仮想オブジェクト(1u)の場合のみ以下を実行
     if (currentPos.w >= SENTINEL_DEPTH)
     {
-        _OcclusionResultMap_RW[fullResUV] = _ColorMap[fullResUV];
+        if (_InPlaceOcclusion == 0)
+        {
+            _OcclusionResultMap_RW[fullResUV] = _ColorMap[fullResUV];
+        }
         return;
     }
 
@@ -59,7 +65,7 @@ void ComputeOcclusion(uint3 id : SV_DispatchThreadID)
     float invCurrentPosSq = 1.0 / max(currentPosSq, 0.0001);
     float3 negViewDir = (currentPosSq > 1e-8) ? (-x * rsqrt(currentPosSq)) : float3(0, 0, 0);
 
-    int level = _FinalNeighborhoodSizeMap[fullResUV];
+    int level = SampleNeighborhoodLevel(fullResUV);
 
     // 8方向のサンプリングオフセット（幾何学的円周順: 0=上, 1=右上, 2=右, 3=右下, 4=下, 5=左下, 6=左, 7=左上）
     static const int2 sectorOffsets[8] = {
@@ -360,9 +366,12 @@ void ComputeOcclusion(uint3 id : SV_DispatchThreadID)
     }
     else
     {
-        float4 col = _ColorMap[fullResUV];
-        col.a *= alpha;
-        _OcclusionResultMap_RW[fullResUV] = col;
+        if (_InPlaceOcclusion == 0)
+        {
+            float4 col = _ColorMap[fullResUV];
+            col.a *= alpha;
+            _OcclusionResultMap_RW[fullResUV] = col;
+        }
         if (_EnableDebugDisplay > 0)
             _OriginMap_RW[fullResUV] = float4(1, 1, 1, 1);
     }

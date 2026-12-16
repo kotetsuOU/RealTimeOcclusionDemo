@@ -16,7 +16,7 @@ void FillHoles(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    int level = _FinalNeighborhoodSizeMap[id.xy];
+    int level = SampleNeighborhoodLevel(id.xy);
     int l = max(1, level); // levelをベースにした探索距離(radius)
 
     static const int2 dirs[8] = {
@@ -343,7 +343,7 @@ void MorphologyErode(uint3 id : SV_DispatchThreadID)
     if (originType == 0u)
     {
         bool hasVirtualObjectNeighbor = false;
-        int level = min(6, _FinalNeighborhoodSizeMap[id.xy]);
+        int level = min(6, SampleNeighborhoodLevel(id.xy));
         
         static const int2 dirs[9] = {
             int2(0, 0), int2(1, 0), int2(1, 1), int2(0, 1), int2(-1, 1),
@@ -397,7 +397,7 @@ void MorphologyDilate(uint3 id : SV_DispatchThreadID)
     {
         float4 sumColor = float4(0, 0, 0, 0);
         float totalWeight = 0.0;
-        int level = min(6, _FinalNeighborhoodSizeMap[id.xy]);
+        int level = min(6, SampleNeighborhoodLevel(id.xy));
 
         static const int2 dirs[9] = {
             int2(0, 0), int2(1, 0), int2(1, 1), int2(0, 1), int2(-1, 1),

@@ -29,6 +29,7 @@ internal class PCDResourcePool : System.IDisposable
     // =========================================================================
     // フォーマット定数
     // =========================================================================
+    private const GraphicsFormat FormatColor = GraphicsFormat.R8G8B8A8_UNorm;
     private static readonly GraphicsFormat FormatRGBAHalf = GraphicsFormat.R16G16B16A16_SFloat;
     private static readonly GraphicsFormat FormatRGFloat = GraphicsFormatUtility.GetGraphicsFormat(RenderTextureFormat.RGFloat, false);
     private const GraphicsFormat FormatUInt = GraphicsFormat.R32_UInt;
@@ -52,22 +53,25 @@ internal class PCDResourcePool : System.IDisposable
     public RTHandle GridDensityBinMap => _gridDensityBinMap.Handle;
 
     // =========================================================================
-    // 近傍サイズマップ（フル解像度: R8_UInt 1B/px）
+    // 近傍サイズマップ（フル解像度: R8_UInt 1B/px、必要時のみ確保）
     // =========================================================================
     /// <summary> 冗長マップ削除に伴う後方互換用エイリアス。実体は CorrectedNeighborhoodSizeMap です。 </summary>
     public RTHandle NeighborhoodSizeMap => CorrectedNeighborhoodSizeMap;
-    public RTHandle CorrectedNeighborhoodSizeMap { get; private set; }
+    private readonly PCDOptionalTexture _correctedNeighborhoodSizeMap = new PCDOptionalTexture(FormatR8UInt, "PCD_CorrectedNeighborhood");
+    public RTHandle CorrectedNeighborhoodSizeMap => _correctedNeighborhoodSizeMap.Handle;
 
     // =========================================================================
-    // 結果マップ（フル解像度: RGBA16F 8B/px）
+    // 結果マップ（フル解像度: RGBA8 4B/px、必要時のみ確保）
     // =========================================================================
-    public RTHandle OcclusionResultMap { get; private set; }
-    public RTHandle FinalImage { get; private set; }
+    private readonly PCDOptionalTexture _occlusionResultMap = new PCDOptionalTexture(FormatColor, "PCD_OcclusionResult");
+    private readonly PCDOptionalTexture _finalImage = new PCDOptionalTexture(FormatColor, "PCD_FinalImage");
+    public RTHandle OcclusionResultMap => _occlusionResultMap.Handle;
+    public RTHandle FinalImage => _finalImage.Handle;
 
     // =========================================================================
     // デバッグ・記録マップ（必要時のみフル解像度、それ以外は 1×1 ダミー）
     // =========================================================================
-    private readonly PCDOptionalTexture _debugDisplayMap = new PCDOptionalTexture(FormatRGBAHalf, "PCD_DebugDisplay");
+    private readonly PCDOptionalTexture _debugDisplayMap = new PCDOptionalTexture(FormatColor, "PCD_DebugDisplay");
     private readonly PCDOptionalTexture _occlusionValueMap = new PCDOptionalTexture(FormatRGFloat, "PCD_OcclusionValue");
     private readonly PCDOptionalTexture _neighborCountMap = new PCDOptionalTexture(FormatUInt, "PCD_NeighborCountMapDebug");
     private readonly PCDOptionalTexture _integratedDepthMap = new PCDOptionalTexture(FormatUInt, "PCD_IntegratedDepthMap");
@@ -176,10 +180,13 @@ internal class PCDResourcePool : System.IDisposable
             ReleaseMorphology();
         }
 
-        // --- デバッグ・記録マップ（必要時のみフル解像度、それ以外は 1×1 ダミー） ---
+        // --- デバッグ・記録・任意マップ（必要時のみフル解像度、それ以外は 1×1 ダミー） ---
         int gridGroupsX = (screenWidth + gs - 1) / gs;
         int gridGroupsY = (screenHeight + gs - 1) / gs;
         bool debugAllocated = false;
+        debugAllocated |= _correctedNeighborhoodSizeMap.Update(req.FullResNeighborhood, screenWidth, screenHeight);
+        debugAllocated |= _occlusionResultMap.Update(req.SeparateOcclusionResult, screenWidth, screenHeight);
+        debugAllocated |= _finalImage.Update(req.FinalImage, screenWidth, screenHeight);
         debugAllocated |= _gridDensityBinMap.Update(req.DensityAdaptiveLut, gridGroupsX, gridGroupsY);
         debugAllocated |= _debugDisplayMap.Update(req.DebugDisplay, screenWidth, screenHeight);
         debugAllocated |= _occlusionValueMap.Update(req.OcclusionDebug, screenWidth, screenHeight);
@@ -198,22 +205,14 @@ internal class PCDResourcePool : System.IDisposable
     {
         ReleaseCoreMaps();
 
-        // --- メインマップ（フル解像度: Color=RGBA16F, Type=R8_UInt） ---
-        ColorMap = Alloc(screenWidth, screenHeight, FormatRGBAHalf, "PCD_ColorMap");
+        // --- メインマップ（フル解像度: Color=RGBA8, Type=R8_UInt） ---
+        ColorMap = Alloc(screenWidth, screenHeight, FormatColor, "PCD_ColorMap");
         DepthMap = Alloc(screenWidth, screenHeight, FormatUInt, "PCD_DepthMap");
         ViewPositionMap = Alloc(screenWidth, screenHeight, FormatRGBAHalf, "PCD_ViewPosMap");
         OriginTypeMap = Alloc(screenWidth, screenHeight, FormatR8UInt, "PCD_OriginTypeMap");
 
         // --- グリッド・密度マップ（グリッド解像度） ---
         AllocateGridMaps(screenWidth, screenHeight, gs);
-
-        // --- 近傍サイズマップ（フル解像度: R8_UInt 1B/px） ---
-        // ※ 冗長な NeighborhoodSizeMap は削除し、CorrectedNeighborhoodSizeMap 1枚に統合
-        CorrectedNeighborhoodSizeMap = Alloc(screenWidth, screenHeight, FormatR8UInt, "PCD_CorrectedNeighborhood");
-
-        // --- 結果マップ（フル解像度: RGBA16F 8B/px） ---
-        OcclusionResultMap = Alloc(screenWidth, screenHeight, FormatRGBAHalf, "PCD_OcclusionResult");
-        FinalImage = Alloc(screenWidth, screenHeight, FormatRGBAHalf, "PCD_FinalImage");
 
         // --- 深度ピラミッド (L1〜L6: 各レベルで1/2に縮小) ---
         DepthPyramid = new RTHandle[PCDShaderConstants.PYRAMID_LEVELS];
@@ -258,7 +257,7 @@ internal class PCDResourcePool : System.IDisposable
     {
         if (MorphColorTemp != null) return;
 
-        MorphColorTemp = Alloc(screenWidth, screenHeight, FormatRGBAHalf, "PCD_MorphColorTemp");
+        MorphColorTemp = Alloc(screenWidth, screenHeight, FormatColor, "PCD_MorphColorTemp");
         MorphTypeTemp = Alloc(screenWidth, screenHeight, FormatR8UInt, "PCD_MorphTypeTemp");
 
         MorphTypePyramid = new RTHandle[PCDShaderConstants.PYRAMID_LEVELS];
@@ -269,7 +268,7 @@ internal class PCDResourcePool : System.IDisposable
             pw = Mathf.Max(1, pw / 2);
             ph = Mathf.Max(1, ph / 2);
             MorphTypePyramid[i] = Alloc(pw, ph, FormatR8UInt, $"PCD_MorphTL{i + 1}");
-            MorphColorPyramid[i] = Alloc(pw, ph, FormatRGBAHalf, $"PCD_MorphCL{i + 1}");
+            MorphColorPyramid[i] = Alloc(pw, ph, FormatColor, $"PCD_MorphCL{i + 1}");
         }
     }
 
@@ -289,6 +288,9 @@ internal class PCDResourcePool : System.IDisposable
         ReleasePullPush();
         ReleaseMorphology();
 
+        _correctedNeighborhoodSizeMap.Release();
+        _occlusionResultMap.Release();
+        _finalImage.Release();
         _gridDensityBinMap.Release();
         _debugDisplayMap.Release();
         _occlusionValueMap.Release();
@@ -309,11 +311,6 @@ internal class PCDResourcePool : System.IDisposable
         OriginTypeMap?.Release(); OriginTypeMap = null;
 
         ReleaseGridMaps();
-
-        CorrectedNeighborhoodSizeMap?.Release(); CorrectedNeighborhoodSizeMap = null;
-
-        OcclusionResultMap?.Release(); OcclusionResultMap = null;
-        FinalImage?.Release(); FinalImage = null;
 
         ReleaseArray(DepthPyramid); DepthPyramid = null;
     }
