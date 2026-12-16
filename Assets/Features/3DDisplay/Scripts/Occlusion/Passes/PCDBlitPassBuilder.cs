@@ -25,6 +25,18 @@ internal class PCDBlitPassBuilder
         PCDRendererFeature.PCDRenderSettings settings,
         PCDRenderGraphHandles handles)
     {
+        bool isDebugDisplay = settings.enablePixelTagMap || settings.enableOcclusionMap
+            || (settings.debugPatternId >= 0 && settings.debugPatternId < 256)
+            || (settings.debugSectorId >= 0 && settings.debugSectorId <= 10);
+        TextureHandle sourceImage = isDebugDisplay ? handles.debugDisplayMap : handles.finalImage;
+
+        // BackBuffer 直描でない場合は cameraColor を差し替え、URP の FinalBlitPass に直接 Blit させる（中間 4K Blit 削減）
+        if (!resourceData.isActiveTargetBackBuffer && sourceImage.IsValid())
+        {
+            resourceData.cameraColor = sourceImage;
+            return;
+        }
+
         using (var builder = renderGraph.AddRasterRenderPass<BlitPassData>("PCD Blit Pass", out var data))
         {
             data.cameraTarget = resourceData.activeColorTexture;
@@ -32,20 +44,8 @@ internal class PCDBlitPassBuilder
             data.enablePixelTagMap = settings.enablePixelTagMap;
             data.enableOcclusionMap = settings.enableOcclusionMap;
             data.useDirectGpuImageBuffer = false;
-
-            bool isDebugDisplay = data.enablePixelTagMap || data.enableOcclusionMap
-                || (settings.debugPatternId >= 0 && settings.debugPatternId < 256)
-                || (settings.debugSectorId >= 0 && settings.debugSectorId <= 10);
-            if (isDebugDisplay)
-            {
-                data.sourceImage = handles.debugDisplayMap;
-                builder.UseTexture(data.sourceImage, AccessFlags.Read);
-            }
-            else
-            {
-                data.sourceImage = handles.finalImage;
-                builder.UseTexture(data.sourceImage, AccessFlags.Read);
-            }
+            data.sourceImage = sourceImage;
+            builder.UseTexture(data.sourceImage, AccessFlags.Read);
 
             builder.SetRenderAttachment(data.cameraTarget, 0, AccessFlags.ReadWrite);
             builder.SetRenderFunc(static (BlitPassData passData, RasterGraphContext context) =>

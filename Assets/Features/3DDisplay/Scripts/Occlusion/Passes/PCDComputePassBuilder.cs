@@ -126,11 +126,13 @@ internal class PCDComputePassBuilder
             if (isDebugDisplay)
             {
                 outHandles.debugDisplayMap = renderGraph.ImportTexture(resources.DebugDisplayMap);
+                builder.UseTexture(outHandles.debugDisplayMap, AccessFlags.Write);
             }
 
             bool useHoleFilling = settings.holeFillingMethod != PCDRendererFeature.PCD_HoleFillingMethod.None;
             outHandles.finalImage = renderGraph.ImportTexture(
                 useInPlaceOcclusion ? resources.ColorMap : (useHoleFilling ? resources.FinalImage : resources.OcclusionResultMap));
+            builder.UseTexture(outHandles.finalImage, AccessFlags.Write);
 
             // --- Compute 実行関数の登録 (static ラムダにより毎フレームのクロージャ GC を抑止) ---
             builder.SetRenderFunc(static (PCDPipelineContext passCtx, UnsafeGraphContext graphCtx) =>
