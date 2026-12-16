@@ -134,10 +134,14 @@ public class HCD_DistanceProcessor : IHCD_Processor
         {
             if (collisionComputeShader == null || pointCount == 0) return;
 
-            if (_resultBuffer == null || _resultBuffer.count != pointCount)
+            // 点群数の毎フレーム変動による ComputeBuffer 再確保（Gfx.InitializeBuffer）を防ぐため、容量不足時のみ拡張する
+            if (_resultBuffer == null || !_resultBuffer.IsValid() || _resultBuffer.count < pointCount)
             {
+                int prevCapacity = (_resultBuffer != null && _resultBuffer.IsValid()) ? _resultBuffer.count : 0;
+                int desiredCapacity = pointCount + (pointCount >> 2);
+                int newCapacity = Mathf.Max(desiredCapacity, Mathf.Max(prevCapacity * 2, 65536));
                 _resultBuffer?.Release();
-                _resultBuffer = new ComputeBuffer(pointCount, STRIDE);
+                _resultBuffer = new ComputeBuffer(newCapacity, STRIDE);
                 _pipeline.SetSharedBuffer(ResultBufferName, _resultBuffer);
             }
 
@@ -181,13 +185,15 @@ public class HCD_DistanceProcessor : IHCD_Processor
 
             if (_targetPosScratch.Count == 0) return;
 
-            if (_targetPositionsBuffer == null || _targetPositionsBuffer.count != _targetPosScratch.Count)
+            if (_targetPositionsBuffer == null || !_targetPositionsBuffer.IsValid() || _targetPositionsBuffer.count < _targetPosScratch.Count)
             {
+                int prevTargetCap = (_targetPositionsBuffer != null && _targetPositionsBuffer.IsValid()) ? _targetPositionsBuffer.count : 0;
+                int newTargetCap = Mathf.Max(_targetPosScratch.Count, Mathf.Max(prevTargetCap * 2, 16));
                 _targetPositionsBuffer?.Release();
-                _targetPositionsBuffer = new ComputeBuffer(_targetPosScratch.Count, sizeof(float) * 3);
+                _targetPositionsBuffer = new ComputeBuffer(newTargetCap, sizeof(float) * 3);
             }
 
-            _targetPositionsBuffer.SetData(_targetPosScratch);
+            _targetPositionsBuffer.SetData(_targetPosScratch, 0, 0, _targetPosScratch.Count);
 
             collisionComputeShader.SetBuffer(_kernelTransform, _pointCloudBufferId, pointCloudBuffer);
             collisionComputeShader.SetBuffer(_kernelTransform, _resultBufferId, _resultBuffer);
@@ -299,7 +305,9 @@ public class HCD_DistanceProcessor : IHCD_Processor
         public void Release()
         {
             _resultBuffer?.Release();
+            _resultBuffer = null;
             _targetPositionsBuffer?.Release();
+            _targetPositionsBuffer = null;
             _diagnostics.Release();
             _meshBaker.Release();
             _gridBuilder.Release();
