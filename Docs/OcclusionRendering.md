@@ -76,7 +76,12 @@ Assets/Features/3DDisplay/
     │   └── PCDVirtualContactGizmoDrawer.cs   # Editor 専用仮想接触 Gizmo 描画 ([DrawGizmo])
     ├── Passes/
     │   ├── PCDRendererFeature.cs             # URP ScriptableRendererFeature & 設定構造体
-    │   └── PCDRenderPass.cs                  # URP RenderGraph パス統括
+    │   ├── PCDRenderPass.cs                  # URP RenderGraph パス統括
+    │   ├── PCDContextBuilder.cs              # 描画前コンテキスト・カメラ行列構築
+    │   ├── PCDPipelineContext.cs             # RenderGraph パス間受け渡しコンテキスト
+    │   ├── PCDRenderGraphHandles.cs          # RenderGraph テクスチャハンドル束
+    │   ├── PCDComputePassBuilder.cs          # UnsafePass 構築・Write 依存宣言
+    │   └── PCDBlitPassBuilder.cs             # cameraColor 差し替え / BackBuffer フォールバック Blit
     ├── Resources/
     │   ├── PCDKernelRegistry.cs              # カーネル ID の初期化・保持
     │   ├── PCDOptionalTexture.cs             # 条件付き RTHandle ラッパー (無効時は 1x1 ダミー確保)
@@ -202,8 +207,8 @@ sequenceDiagram
     Note over CS: タイルごとのスクリーン密度を算出し<br/>_GridDensityBinMap_RW[groupID] へビン番号(0..7)を記録
     Pass->>CS: Dispatch (ComputeOcclusion カーネル)
     Note over CS: 8bit占有マスク occupiedSectorMask を計算<br/>_GridDensityBinMap 経由で該当ビンの LUT を 1 クロック参照
-    CS-->>Pass: OcclusionResultMap 出力
-    Pass->>Pass: 画面遮蔽描画 Blit
+    CS-->>Pass: ColorMap (In-place) または OcclusionResultMap / FinalImage 出力
+    Pass->>Pass: RenderGraph cameraColor 差し替え (FinalBlitPass へ直接引き渡し)
 ```
 
 ---
@@ -341,14 +346,62 @@ $$
 3. **`PCDVirtualContactGizmoDrawer` (`Editor/`)**:
    `[DrawGizmo]` 属性を用いて Scene ビュー上の `HCD_Pipeline` 追跡クラスタ円盤（`enableVirtualContactOcclusion` 有効時）を描画します。これにより、ランタイムの `PCDOcclusionPipelineController` から `OnDrawGizmos()`・`#if UNITY_EDITOR`・`HCD_Pipeline` への直接依存を完全に排除しています。
 
-### 4.6 GPU パイプライン最適化仕様
+### 4.6 テクスチャフォーマット（メモリ型）および動的確保仕様
 
-リアルタイム 60fps 動作を維持するため、以下の帯域・ディスパッチ削減策をパイプライン全体へ適用しています。
+カラー系テクスチャに `R8G8B8A8_UNorm`（`4 B/px`）を採用して 4K 描画時の VRAM 消費とメモリ帯域を削減し、空間座標・深度ピラミッド・Pull-Push 蓄積など浮動小数点精度が必須のマップのみ `R16G16B16A16_SFloat`（`8 B/px`）を維持します。  
+`PCDResourcePool` は `PCDResourceRequirements.FromSettings(...)` の判定結果に基づき、全テクスチャを「常時確保マップ」「条件付き確保マップ（`PCDOptionalTexture`: 非要求時は `1×1` ダミーへ縮退）」「ホールフィリング手法別作業バッファ（非選択時は即時解放）」の 3 区分で一元管理します。
 
-* **Half Float 化による VRAM 帯域削減 (`PCDResourcePool`)**:
-  `ViewPositionMap` および `DepthPyramid`（L1〜L6）のテクスチャ形式に `GraphicsFormat.R16G16B16A16_SFloat`（RGBA16F）を採用しています。あわせて、RGBA16F の表現範囲（最大 `65504`）内に安全に収まる共通センチネル定数 `SENTINEL_DEPTH`（`10000.0`）および `SENTINEL_THRESHOLD`（`1000.0`）を `PCD_Occlusion_Data.hlsl` で一元定義しています。
+#### 1. 常時確保マップ（`AllocateCoreMaps` / `AllocateGridMaps`）
+
+| リソース識別名 (`RTHandle.name`) | プロパティ / 変数名 | 解像度 | メモリ型 (`GraphicsFormat`) | 画素容量 | 用途・仕様 |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| `PCD_ColorMap` | `ColorMap` | フル解像度 (`W×H`) | `R8G8B8A8_UNorm` | `4 B` | 仮想物体カラー入力および In-place オクルージョン結果出力。 |
+| `PCD_DepthMap` | `DepthMap` | フル解像度 (`W×H`) | `R32_UInt` | `4 B` | `InterlockedMin` によるアトミック深度比較用バッファ。 |
+| `PCD_ViewPosMap` | `ViewPositionMap` | フル解像度 (`W×H`) | `R16G16B16A16_SFloat` | `8 B` | ビュー空間 3D 座標保持。RGBA16F 上限 (`65504`) 内のセンチネル定数 `SENTINEL_DEPTH = 10000.0`・`SENTINEL_THRESHOLD = 1000.0`（`PCD_Occlusion_Data.hlsl`）を使用します。 |
+| `PCD_OriginTypeMap` | `OriginTypeMap` | フル解像度 (`W×H`) | `R8_UInt` | `1 B` | ピクセル属性タグ（物理点群・仮想物体・背景）の保持。 |
+| `PCD_DepthPyramidL1`〜`L6` | `DepthPyramid[0..5]` | `W/2×H/2`〜`W/64×H/64` | `R16G16B16A16_SFloat` | `8 B` | 6 段階の最小深度・ビュー座標ピラミッド。 |
+| `PCD_GridLevel` / `PCD_FilteredGridLevel` | `GridLevelMap` / `FilteredGridLevelMap` | グリッド (`ceil(W/gs)×ceil(H/gs)`) | `R32_SInt` | `4 B` | グリッド単位の算出・平滑化済み LOD 探索レベル。 |
+
+#### 2. 条件付き確保マップ（`PCDOptionalTexture`: 非要求時は `1×1` ダミー）
+
+| リソース識別名 (`RTHandle.name`) | プロパティ / 変数名 | 解像度 | メモリ型 (`GraphicsFormat`) | 画素容量 | 確保条件 (`PCDResourceRequirements`) | 用途・仕様 |
+| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
+| `PCD_CorrectedNeighborhood` | `CorrectedNeighborhoodSizeMap` | フル解像度 (`W×H`) | `R8_UInt` | `1 B` | `FullResNeighborhood` (`enableGradientCorrection \|\| recordNeighborhoodMap`) | 勾配補正後のフル解像度近傍探索レベル。非要求時はグリッド参照で代替します。 |
+| `PCD_OcclusionResult` | `OcclusionResultMap` | フル解像度 (`W×H`) | `R8G8B8A8_UNorm` | `4 B` | `SeparateOcclusionResult` (`!CanUseInPlaceOcclusion`) | In-place 書き込み不可時（ホールフィリング有効時またはソフトフェード有効時）の独立オクルージョン出力。 |
+| `PCD_FinalImage` | `FinalImage` | フル解像度 (`W×H`) | `R8G8B8A8_UNorm` | `4 B` | `FinalImage` (`holeFillingMethod != None`) | ホールフィリング適用後の最終カラー出力。 |
+| `PCD_GridDensityBinMap` | `GridDensityBinMap` | グリッド解像度 | `R8_UInt` | `1 B` | `DensityAdaptiveLut` (`useDensityAdaptiveLut` かつ Mode 36/256) | タイル単位のスクリーン密度ビン番号 (`0..7`)。 |
+| `PCD_DebugDisplay` | `DebugDisplayMap` | フル解像度 (`W×H`) | `R8G8B8A8_UNorm` | `4 B` | `DebugDisplay` | ピクセルタグ・オクルージョンマップ・パターン別等のデバッグ可視化出力。 |
+| `PCD_OcclusionValue` | `OcclusionValueMap` | フル解像度 (`W×H`) | `RGFloat` (`R32G32_SFloat`) | `8 B` | `OcclusionDebug` | 連続オクルージョン評価値記録用。 |
+| `PCD_NeighborCountMapDebug` | `NeighborCountMap` | フル解像度 (`W×H`) | `R32_UInt` | `4 B` | `OcclusionDebug` | 8 セクター占有マスク・近傍カウント記録用。 |
+| `PCD_IntegratedDepthMap` | `IntegratedDepthMap` | フル解像度 (`W×H`) | `R32_UInt` | `4 B` | `IntegratedDepth` (`recordIntegratedDepthMap`) | 統合深度マップ記録用。 |
+| `PCD_NeighborhoodMapDebug` | `NeighborhoodMap` | フル解像度 (`W×H`) | `R32_SInt` | `4 B` | `NeighborhoodRecord` (`recordNeighborhoodMap`) | 近傍サイズマップ記録用。 |
+
+#### 3. ホールフィリング手法別作業バッファ（非選択時は即時解放）
+
+| リソース識別名 (`RTHandle.name`) | プロパティ / 変数名 | 解像度 | メモリ型 (`GraphicsFormat`) | 画素容量 | 確保条件 | 用途・仕様 |
+| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
+| `PCD_PP_0`〜`4` | `PullPushPyramid[0..4]` | `W×H` から 5 段階縮小 | `R16G16B16A16_SFloat` | `8 B` | `PullPush` (`holeFillingMethod == PullPush`) | Pull-Push 補間用ピラミッド。重み蓄積精度を維持するため `RGBA16F` を保持します。 |
+| `PCD_MorphColorTemp` / `PCD_MorphCL1`〜`L6` | `MorphColorTemp` / `MorphColorPyramid[0..5]` | `W×H` / `W/2`〜`W/64` | `R8G8B8A8_UNorm` | `4 B` | `Morphology` (`Morphology_OC` / `Morphology_CO`) | モルフォロジー補間用カラー一時バッファおよびピラミッド。 |
+| `PCD_MorphTypeTemp` / `PCD_MorphTL1`〜`L6` | `MorphTypeTemp` / `MorphTypePyramid[0..5]` | `W×H` / `W/2`〜`W/64` | `R8_UInt` | `1 B` | `Morphology` (`Morphology_OC` / `Morphology_CO`) | モルフォロジー補間用属性タグ一時バッファおよびピラミッド。 |
+
+* **URP / Sony SRD カラーターゲットとの整合**:
+  * `Assets/ThirdParty/Others/Settings/URP-HighFidelity.asset` では `m_SupportsHDR: 0` を設定し、URP 中間カラーターゲット `_CameraTargetAttachment` の HDR (`RGBA16F`) 確保を抑止します。
+  * Sony SRD プラグイン側の最終出力ターゲット (`EyeCamRenderTexLeft` / `EyeCamRenderTexRight`) は、SRD ネイティブ SDK 仕様に準拠して `ARGBHalf` を維持します。
+
+### 4.7 GPU パイプライン最適化仕様
+
+リアルタイム 60fps 以上の動作と 4K ステレオ描画時の VRAM 帯域削減を両立するため、以下の最適化をパイプライン全体へ適用しています（定量計測結果は [ProfilingAndPerformance.md](./ProfilingAndPerformance.md) を参照してください）。
+
+* **色系マップの `R8G8B8A8_UNorm` 化と条件付き確保**:
+  カラー系マップを `4 B/px` 化し、`OcclusionResultMap`・`FinalImage`・`CorrectedNeighborhoodSizeMap` を `PCDOptionalTexture` 化することで、4K 両眼描画時の PCD 大型マップ VRAM 総量を `516.1 MB`（18 枚）から `310.5 MB`（14 枚、`-39.8%`）へ削減しています。
+* **4K `CalculateNeighborhoodSize` ディスパッチの条件付き廃止 (`_NeighborhoodSourceMode`)**:
+  `enableGradientCorrection == false` かつ `recordNeighborhoodMap == false` の場合、4K フル解像度への展開パスを実行せず、`PCD_Occlusion_Helpers.hlsl` の `SampleNeighborhoodLevel(fullResUV)` から `_FilteredGridLevelMap`（グリッド解像度）または `_MinSearchLevel` を直接参照します。これにより両眼の 4K ディスパッチを `6 回` から `4 回` へ削減しています。
+* **`ComputeOcclusion` の In-place 書き込み化 (`PCDResourceRequirements.CanUseInPlaceOcclusion`)**:
+  `holeFillingMethod == None` かつソフトフェード無効時（`RotationLUT36` / `PatternLUT256` を含む）は `_InPlaceOcclusion = 1` とし、`ColorMap` を直接書き換えます。背景・物理点群・可視ピクセルの色コピー、および `Skip` / 仮想物体なし時の `CopyColorToOcclusion` を省略します（D3D11 における SRV/UAV 同時バインド競合を回避するため、読み取り側スロットには `1×1` ダミーをバインドします）。
+* **RenderGraph `cameraColor` 差し替えによる重複 4K Blit 削減 (`PCDComputePassBuilder` / `PCDBlitPassBuilder`)**:
+  `!resourceData.isActiveTargetBackBuffer && sourceImage.IsValid()` の場合、`PCDComputePassBuilder` が `builder.UseTexture(..., AccessFlags.Write)` で書き込み依存を宣言した上で、`PCDBlitPassBuilder` が `PCD Blit Pass` をスキップし `resourceData.cameraColor = sourceImage` へ差し替えます。これにより URP 標準の `FinalBlitPass`（`BlitFinalToBackBuffer`）が直接 `EyeCamRenderTex` へ 1 回で Blit します（BackBuffer 直描時は従来の `PCD Blit Pass` をフォールバックとして実行します）。
 * **グリッド Z-Min・密度算出カーネルの統合 (`CalculateDensity`)**:
-  従来別パスで実行していた最小深度算出（旧 `CalculateGridZMin`）と密度・近傍探索レベル・密度ビン算出（`CalculateDensity`）を単一カーネルへ統合しました。同一スレッドグループ内の共有メモリ `shared_z_min` を後続処理で直接参照することで、ディスパッチ 1 回・`_DepthMap` 重複読み取り・中間マップ `GridZMinMap` の確保と読み書きを削減しています。
+  従来別パスで実行していた最小深度算出（旧 `CalculateGridZMin`）と密度・近傍探索レベル・密度ビン算出（`CalculateDensity`）を単一カーネルへ統合しています。同一スレッドグループ内の共有メモリ `shared_z_min` を後続処理で直接参照することで、ディスパッチ 1 回・`_DepthMap` 重複読み取り・中間マップの確保と読み書きを削減しています。
 * **対象外処理の早期除外と遅延ロード**:
   * `PCDRendererFeature.AddRenderPasses`: 対象外カメラを `GetSettings()` 呼び出し前に `cameraTargetMode` / `cameraNameFilter` で早期除外します。
   * `ZMinPhysicalDownsample`: `_EnableTagBasedOptimization > 0` の場合、先に軽量な `_OriginTypeMap`（`R8_UInt`）のみを確認し、物理点群（`0u`）が存在するピクセルのみ `_ViewPositionMap` を読み取ります。
