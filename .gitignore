@@ -25,6 +25,7 @@
 *.zip
 
 *.ps1
+!Tools/*.ps1
 *.editorconfig
 
 # Native dependencies
