@@ -12,17 +12,40 @@ namespace OPE
     public static class OPE_PresetRepository
     {
         /// <summary>
-        /// プリセット保存先のルートフォルダを取得します。
+        /// プリセット保存先のルートフォルダパスを取得します。
+        /// 参照時の意図しないフォルダ生成を防ぐため、ここではディレクトリ作成を行いません。
         /// </summary>
         public static string GetPresetsDirectory(string rootOutputDirectory, OPE_PresetPoseManager.PresetCategory category)
         {
             string categorySubFolder = category == OPE_PresetPoseManager.PresetCategory.Generalization ? "Generalization" : "Optimization";
-            string dir = Path.Combine(rootOutputDirectory, "AdditionalExperiments", "Presets", categorySubFolder);
-            if (!Directory.Exists(dir))
+            return Path.Combine(rootOutputDirectory, "AdditionalExperiments", "Presets", categorySubFolder);
+        }
+
+        private static readonly string[] ExcludedFolderNames =
+        {
+            "Old",
+            "Sector8MaskSweep"
+        };
+
+        /// <summary>
+        /// プリセット一覧・フォルダ一覧から除外すべきサブフォルダーを含む相対パスか判定します。
+        /// </summary>
+        private static bool IsExcludedPresetRelativePath(string relativePath)
+        {
+            if (string.IsNullOrEmpty(relativePath)) return false;
+
+            string[] segments = relativePath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < segments.Length; i++)
             {
-                Directory.CreateDirectory(dir);
+                for (int j = 0; j < ExcludedFolderNames.Length; j++)
+                {
+                    if (string.Equals(segments[i], ExcludedFolderNames[j], StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
             }
-            return dir;
+            return false;
         }
 
         /// <summary>
@@ -63,6 +86,7 @@ namespace OPE
                     {
                         string caseDir = Path.GetDirectoryName(jsonPath);
                         string relPath = Path.GetRelativePath(catDir, caseDir);
+                        if (IsExcludedPresetRelativePath(relPath)) continue;
                         string parentFolder = Path.GetDirectoryName(relPath);
                         string folderName = string.IsNullOrEmpty(parentFolder) ? "(ルート)" : parentFolder.Replace('\\', '/');
 
@@ -129,6 +153,7 @@ namespace OPE
                     {
                         string caseDir = Path.GetDirectoryName(jf);
                         string rel = Path.GetRelativePath(catDir, caseDir);
+                        if (IsExcludedPresetRelativePath(rel)) continue;
                         string parent = Path.GetDirectoryName(rel);
                         if (!string.IsNullOrEmpty(parent))
                         {
