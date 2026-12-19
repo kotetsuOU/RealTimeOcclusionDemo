@@ -215,6 +215,7 @@ internal static class PCDShaderConstants
     public static readonly int MergeCopyCount = Shader.PropertyToID("_MergeCopyCount");
     public static readonly int PointBuffer = Shader.PropertyToID("_PointBuffer");
     public static readonly int StaticMeshCounter_RW = Shader.PropertyToID("_StaticMeshCounter_RW");
+    public static readonly int SceneStatsCounter_RW = Shader.PropertyToID("_SceneStatsCounter_RW");
 
     // =====================================================================
     // 仮想深度 / カメラ統合

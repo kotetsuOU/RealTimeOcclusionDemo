@@ -64,6 +64,8 @@ internal class PCDKernelRegistry
     public int MergeBuffer { get; private set; }
     public int InitFromCamera { get; private set; }
     public int VisualizeOcclusionDebug { get; private set; }
+    public int ClearSceneStatsCounter { get; private set; } = -1;
+    public int CountSceneStats { get; private set; } = -1;
 
     // =========================================================================
     // モルフォロジー演算
@@ -128,6 +130,8 @@ internal class PCDKernelRegistry
         MergeBuffer = cs.FindKernel("MergeBuffer");
         InitFromCamera = cs.FindKernel("InitFromCamera");
         VisualizeOcclusionDebug = cs.FindKernel("VisualizeOcclusionDebug");
+        ClearSceneStatsCounter = cs.HasKernel("ClearSceneStatsCounter") ? cs.FindKernel("ClearSceneStatsCounter") : -1;
+        CountSceneStats = cs.HasKernel("CountSceneStats") ? cs.FindKernel("CountSceneStats") : -1;
 
         // --- モルフォロジー演算 ---
         MorphologyErode = cs.FindKernel("MorphologyErode");

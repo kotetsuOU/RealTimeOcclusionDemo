@@ -18,6 +18,7 @@ public class PCD_LogTriggers : MonoBehaviour, IAppLoggable
     // Record デバッグログ (RecordDebug & Readback & Exporter)
     public const string TagRecordDebug = "PCD_RecordDebug";
     public const string TagExporter = "PCD_Exporter";
+    public const string TagStats = "PCD_Stats";
 
     public void RegisterLogTriggers(LogCategoryGroup group, HashSet<string> existingLabels)
     {
@@ -32,6 +33,7 @@ public class PCD_LogTriggers : MonoBehaviour, IAppLoggable
         // 2. Record（記録・エクスポート）デバッグログ
         AddSubTriggerIfNotExists(group, targetObj, "[PCD_RecordDebug] Record Debug Readback & Capture", TagRecordDebug, existingLabels);
         AddSubTriggerIfNotExists(group, targetObj, "[PCD_Exporter] Occlusion & Depth Map Exporter", TagExporter, existingLabels);
+        AddSubTriggerIfNotExists(group, targetObj, "[PCD_Stats] Scene Point & Pixel Statistics", TagStats, existingLabels);
     }
 
     private void AddSubTriggerIfNotExists(LogCategoryGroup group, Object targetObj, string label, string tag, HashSet<string> existingLabels)

@@ -54,6 +54,12 @@ internal class PCDPreProcessStage : IPCDPipelineStage
         // ステージ3: 3D点群のスクリーンスペースへの投影
         ExecuteStageProjectPoints(cmd, cs, ctx);
 
+        // 統計計測が有効な場合のみ、投影直後の画素種別数・投影前仮想画素数を集計して非同期リードバック
+        if (PCDSceneStatsRecorder.IsCapturing)
+        {
+            PCDSceneStatsRecorder.EnqueueGpuStatsPass(cmd, cs, ctx);
+        }
+
         // ステージ4-8: 密度計算とLOD
         ExecuteStageDensityAndLOD(cmd, cs, ctx);
     }

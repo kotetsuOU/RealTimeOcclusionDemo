@@ -44,6 +44,8 @@
 #pragma kernel MergeBuffer               // 2つのバッファをマージ
 #pragma kernel InitFromCamera            // カメラからの初期化
 #pragma kernel VisualizeOcclusionDebug   // デバッグ可視化
+#pragma kernel ClearSceneStatsCounter    // シーン統計カウンター初期化
+#pragma kernel CountSceneStats           // OriginTypeMap の画素種別カウント（統計計測時のみ実行）
 
 #include "PCD_Occlusion_Data.hlsl"
 #include "PCD_Occlusion_Helpers.hlsl"

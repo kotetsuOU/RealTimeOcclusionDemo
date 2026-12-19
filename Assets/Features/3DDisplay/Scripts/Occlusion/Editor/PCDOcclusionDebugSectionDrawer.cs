@@ -20,6 +20,7 @@ internal sealed class PCDOcclusionDebugSectionDrawer
     private SerializedProperty _enableBufferManagerLog;
 
     private static bool _showDebugSettings = false;
+    private static float _statsDurationSec = 10f;
 
     public void Bind(SerializedObject serializedObject)
     {
@@ -99,9 +100,60 @@ internal sealed class PCDOcclusionDebugSectionDrawer
                 serializedObject.Update();
             }
 
+            EditorGUILayout.Space(8);
+            DrawSceneStatsSection();
+
             EditorGUILayout.EndVertical();
         }
         EditorGUILayout.EndFoldoutHeaderGroup();
+    }
+
+    private static void DrawSceneStatsSection()
+    {
+        EditorGUILayout.LabelField("📊 Scene Stats (手の点数・仮想オブジェクト画素数)", EditorStyles.boldLabel);
+        _statsDurationSec = Mathf.Max(1f, EditorGUILayout.FloatField("計測時間 [秒]", _statsDurationSec));
+
+        if (!Application.isPlaying)
+        {
+            EditorGUILayout.HelpBox(
+                "PlayMode 実行中にボタンから計測するか、Standalone ビルドで Tools\\MeasureSceneStats.ps1 を実行してください。",
+                MessageType.None);
+        }
+        else if (!PCDSceneStatsRecorder.IsActive)
+        {
+            GUI.backgroundColor = new Color(0.55f, 0.9f, 0.65f);
+            if (GUILayout.Button($"📊 統計計測を開始 ({_statsDurationSec:F0}秒)", GUILayout.Height(26)))
+            {
+                PCDSceneStatsRecorder.StartRecording(0f, _statsDurationSec, "Assets/HandTrackingData/SceneStats", false);
+            }
+            GUI.backgroundColor = Color.white;
+        }
+        else
+        {
+            string statusMsg = PCDSceneStatsRecorder.IsWarmingUp
+                ? "ウォームアップ待機中..."
+                : $"計測中: {PCDSceneStatsRecorder.ElapsedSeconds:F1} / {PCDSceneStatsRecorder.TargetDurationSeconds:F1} 秒 (取得サンプル数: {PCDSceneStatsRecorder.CollectedSampleCount})";
+            EditorGUILayout.HelpBox(statusMsg, MessageType.Info);
+
+            GUI.backgroundColor = new Color(0.95f, 0.55f, 0.55f);
+            if (GUILayout.Button("⏹ 計測を停止して集計出力", GUILayout.Height(26)))
+            {
+                PCDSceneStatsRecorder.StopAndFinalize();
+            }
+            GUI.backgroundColor = Color.white;
+        }
+
+        if (!string.IsNullOrEmpty(PCDSceneStatsRecorder.LastCompactSummary))
+        {
+            EditorGUILayout.Space(4);
+            EditorGUILayout.HelpBox(PCDSceneStatsRecorder.LastCompactSummary, MessageType.Info);
+
+            if (!string.IsNullOrEmpty(PCDSceneStatsRecorder.LastSummaryFilePath) &&
+                GUILayout.Button("📁 出力フォルダを開く", GUILayout.Height(22)))
+            {
+                EditorUtility.RevealInFinder(PCDSceneStatsRecorder.LastSummaryFilePath);
+            }
+        }
     }
 }
 

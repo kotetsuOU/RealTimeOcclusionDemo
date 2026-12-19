@@ -412,4 +412,93 @@ void VisualizeOcclusionDebug(uint3 id : SV_DispatchThreadID)
     _OriginMap_RW[id.xy] = float4(c, 1);
 }
 
+// 14. Scene Statistics Counters
+// 統計計測有効時のみ実行され、OriginTypeMap 上の各画素種別数と投影前仮想オブジェクト画素数を集計する。
+[numthreads(1, 1, 1)]
+void ClearSceneStatsCounter(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x == 0u)
+    {
+        _SceneStatsCounter_RW[0] = 0u;
+        _SceneStatsCounter_RW[1] = 0u;
+        _SceneStatsCounter_RW[2] = 0u;
+        _SceneStatsCounter_RW[3] = _StaticMeshCounter_RW[0];
+    }
+}
+
+groupshared uint shared_stats_type0[64];
+groupshared uint shared_stats_type1[64];
+groupshared uint shared_stats_type2[64];
+
+[numthreads(8, 8, 1)]
+void CountSceneStats(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
+{
+    uint t0 = 0u;
+    uint t1 = 0u;
+    uint t2 = 0u;
+
+    if (id.x < (uint)_ScreenParams.x && id.y < (uint)_ScreenParams.y)
+    {
+        uint ot = _OriginTypeMap[id.xy];
+        t0 = (ot == 0u) ? 1u : 0u;
+        t1 = (ot == 1u) ? 1u : 0u;
+        t2 = (ot != 0u && ot != 1u) ? 1u : 0u;
+    }
+
+    shared_stats_type0[groupIndex] = t0;
+    shared_stats_type1[groupIndex] = t1;
+    shared_stats_type2[groupIndex] = t2;
+    GroupMemoryBarrierWithGroupSync();
+
+    if (groupIndex < 32u)
+    {
+        shared_stats_type0[groupIndex] += shared_stats_type0[groupIndex + 32u];
+        shared_stats_type1[groupIndex] += shared_stats_type1[groupIndex + 32u];
+        shared_stats_type2[groupIndex] += shared_stats_type2[groupIndex + 32u];
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (groupIndex < 16u)
+    {
+        shared_stats_type0[groupIndex] += shared_stats_type0[groupIndex + 16u];
+        shared_stats_type1[groupIndex] += shared_stats_type1[groupIndex + 16u];
+        shared_stats_type2[groupIndex] += shared_stats_type2[groupIndex + 16u];
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (groupIndex < 8u)
+    {
+        shared_stats_type0[groupIndex] += shared_stats_type0[groupIndex + 8u];
+        shared_stats_type1[groupIndex] += shared_stats_type1[groupIndex + 8u];
+        shared_stats_type2[groupIndex] += shared_stats_type2[groupIndex + 8u];
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (groupIndex < 4u)
+    {
+        shared_stats_type0[groupIndex] += shared_stats_type0[groupIndex + 4u];
+        shared_stats_type1[groupIndex] += shared_stats_type1[groupIndex + 4u];
+        shared_stats_type2[groupIndex] += shared_stats_type2[groupIndex + 4u];
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (groupIndex < 2u)
+    {
+        shared_stats_type0[groupIndex] += shared_stats_type0[groupIndex + 2u];
+        shared_stats_type1[groupIndex] += shared_stats_type1[groupIndex + 2u];
+        shared_stats_type2[groupIndex] += shared_stats_type2[groupIndex + 2u];
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (groupIndex == 0u)
+    {
+        uint sum0 = shared_stats_type0[0] + shared_stats_type0[1];
+        uint sum1 = shared_stats_type1[0] + shared_stats_type1[1];
+        uint sum2 = shared_stats_type2[0] + shared_stats_type2[1];
+        if (sum0 > 0u) InterlockedAdd(_SceneStatsCounter_RW[0], sum0);
+        if (sum1 > 0u) InterlockedAdd(_SceneStatsCounter_RW[1], sum1);
+        if (sum2 > 0u) InterlockedAdd(_SceneStatsCounter_RW[2], sum2);
+    }
+}
+
 #endif // PCD_OCCLUSION_KERNELS_POST_INCLUDED

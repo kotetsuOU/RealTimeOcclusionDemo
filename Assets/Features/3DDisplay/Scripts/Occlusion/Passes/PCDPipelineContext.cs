@@ -69,6 +69,7 @@ internal class PCDPipelineContext
     // =========================================================================
     // 仮想深度・カメラ
     // =========================================================================
+    public Camera Camera;
     public TextureHandle VirtualDepthTexture;
     public TextureHandle CameraColorTexture;
     public bool HasVirtualDepth;

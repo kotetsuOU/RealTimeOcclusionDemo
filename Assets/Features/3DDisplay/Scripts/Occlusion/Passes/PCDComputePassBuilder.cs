@@ -33,6 +33,7 @@ internal class PCDComputePassBuilder
             ctx.Kernels = kernels;
             ctx.Resources = resources;
             ctx.Stages = stages;
+            ctx.Camera = preData.Camera;
             ctx.ScreenWidth = preData.ScreenWidth;
             ctx.ScreenHeight = preData.ScreenHeight;
             ctx.ScreenParams = new Vector4(preData.ScreenWidth, preData.ScreenHeight, 0, 0);
@@ -154,8 +155,8 @@ internal class PCDComputePassBuilder
                 }
             });
 
-            // デバッグデータを非同期読込する場合はカリングを無効化
-            if (settings.recordOcclusionDebugMap || settings.recordPixelTagMap || settings.recordIntegratedDepthMap || settings.recordNeighborhoodMap || settings.recordNeighborCountMap)
+            // デバッグデータを非同期読込する場合、または統計計測中はカリングを無効化
+            if (settings.recordOcclusionDebugMap || settings.recordPixelTagMap || settings.recordIntegratedDepthMap || settings.recordNeighborhoodMap || settings.recordNeighborCountMap || PCDSceneStatsRecorder.IsCapturing)
             {
                 builder.AllowPassCulling(false);
             }

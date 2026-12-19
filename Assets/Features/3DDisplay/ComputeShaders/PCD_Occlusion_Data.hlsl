@@ -110,6 +110,13 @@ int _MergeCopyCount;
 // Dynamic Density Multiplier Counters
 RWStructuredBuffer<uint> _StaticMeshCounter_RW;
 
+// Scene Statistics Counters (統計計測時のみバインド・使用)
+// [0]: 実測点群画素数 (originType == 0u, P_meas)
+// [1]: 判定対象仮想オブジェクト画素数 (originType == 1u, P_virt)
+// [2]: 背景画素数 (originType == 2u, P_bg)
+// [3]: 投影前の仮想オブジェクト全画素数 (_StaticMeshCounter_RW[0] のスナップショット)
+RWStructuredBuffer<uint> _SceneStatsCounter_RW;
+
 // ==========================================
 // Uniforms (C#側のPCDRendererFeature等から設定される変数)
 // ==========================================
