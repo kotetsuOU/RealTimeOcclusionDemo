@@ -1,0 +1,10 @@
+{
+  "extension_api": 1,
+  "name": "RTO GPU Timing Exporter",
+  "version": "1.0.0",
+  "minimum_renderdoc": "1.20",
+  "description": "Exports per-pass and per-kernel GPU durations (EventGPUDuration) to CSV and TXT for RealTimeOcclusion thesis analysis.",
+  "author": "RealTimeOcclusion",
+  "url": ""
+}
+
