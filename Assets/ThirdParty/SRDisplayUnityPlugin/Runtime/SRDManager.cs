@@ -7,6 +7,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 #if UNITY_EDITOR
@@ -461,12 +462,26 @@ namespace SRD.Core
             _srdCrosstalkCorrection.Init(_session, ref IsCrosstalkCorrectionActive, ref CrosstalkCorrectionType);
 
             _srdCoreRenderer.Start();
+#if !UNITY_EDITOR
+            if (SRDProjectSettings.GetMutlipleDisplayMode() == SRDProjectSettings.MultiSRDMode.SingleDisplay
+                && SRDApplicationWindow.NumberOfConnectedDevices <= 1
+                && _srd2dView == null)
+            {
+                // Unity 6 + URP の Standalone 環境では WaitForEndOfFrame 内の Graphics.Blit(_outTexture, null) が
+                // スワップチェーンへ反映されないため、SingleDisplay 時も Display 0 の Canvas 出力経路を使用する
+                RegisterTargetDisplay(0);
+            }
+            RenderPipelineManager.beginContextRendering += OnBeginContextRenderingForOverlayUI;
+#endif
             _session.EnableStereo(IsSRRenderingActive);
             StartSRRenderingCoroutine();
         }
 
         void OnDisable()
         {
+#if !UNITY_EDITOR
+            RenderPipelineManager.beginContextRendering -= OnBeginContextRenderingForOverlayUI;
+#endif
             StopSRRenderingCoroutine();
             _session?.EnableStereo(false);
             _srdCoreRenderer?.Stop();
@@ -502,6 +517,12 @@ namespace SRD.Core
         void OnDestroy()
         {
             _srdCoreRenderer?.Dispose();
+            if (_mainRenderTexture != null)
+            {
+                _mainRenderTexture.Release();
+                Destroy(_mainRenderTexture);
+                _mainRenderTexture = null;
+            }
         }
 
 #endregion
@@ -528,16 +549,51 @@ namespace SRD.Core
                 var bufferFormat = SRDCorePlugin.IsARGBHalfSupported() ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.ARGB32;
                 _mainRenderTexture = new RenderTexture(screenRect.Width, screenRect.Height, 24, bufferFormat,
                                               (QualitySettings.desiredColorSpace == ColorSpace.Linear) ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.Default);
+                _mainRenderTexture.filterMode = FilterMode.Point;
                 _mainRenderTexture.Create();
             }
 
             mainViewImage.texture = _mainRenderTexture;
+            mainViewImage.raycastTarget = false;
+            var rectTransform = mainViewImage.rectTransform;
+            rectTransform.anchorMin = Vector2.zero;
+            rectTransform.anchorMax = Vector2.one;
+            rectTransform.offsetMin = Vector2.zero;
+            rectTransform.offsetMax = Vector2.zero;
             _srdCoreRenderer.RegisterOutputTexture(_mainRenderTexture);
 
             var aspectRatioFitter = SRDSceneEnvironment.GetOrAddComponent<AspectRatioFitter>(mainViewImage.gameObject);
             aspectRatioFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             aspectRatioFitter.aspectRatio = (float)screenRect.Width / screenRect.Height;
         }
+
+#if !UNITY_EDITOR
+        private void OnBeginContextRenderingForOverlayUI(ScriptableRenderContext context, List<Camera> cameras)
+        {
+            if (_mainRenderTexture == null)
+            {
+                return;
+            }
+
+            bool hasScreenCameraOnDisplay0 = false;
+            for (int i = 0; i < cameras.Count; i++)
+            {
+                Camera cam = cameras[i];
+                if (cam != null && cam.targetTexture == null && cam.targetDisplay == 0)
+                {
+                    hasScreenCameraOnDisplay0 = true;
+                    break;
+                }
+            }
+
+            // Display 0 へ直接描画するカメラが無い場合（-spec-mode 等）、
+            // URP の Overlay UI パスは実行されないためエンジン側の Overlay UI 描画へ委譲する
+            if (!hasScreenCameraOnDisplay0)
+            {
+                SupportedRenderingFeatures.active.rendersUIOverlay = false;
+            }
+        }
+#endif
         
         private void StartSRRenderingCoroutine()
         {
