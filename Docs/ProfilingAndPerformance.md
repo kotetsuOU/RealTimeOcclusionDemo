@@ -40,11 +40,16 @@ RealTimeOcclusion-unity67/
 │   │   └── Scripts/SpecProfiling/
 │   │       ├── SpecProfilingRuntimeGate.cs           # 補助カメラ・DebugOnly・UnityLogger の停止/復元ゲート
 │   │       └── SpecProfilingSettings.cs              # ScriptableObject 設定（Resources 読み込み・既定値提供）
+│   ├── Features/3DDisplay/Scripts/Occlusion/Debug/
+│   │   ├── PCDSceneStatsCalculator.cs                # 手点群数・画素種別内訳の統計計算 (Pure C#)
+│   │   └── PCDSceneStatsRecorder.cs                  # 定常区間のシーン統計記録・CSV/TXT 出力
 │   └── Resources/
 │       └── SpecProfilingSettings.asset               # SpecProfilingSettings アセット（任意配置）
 └── Tools/
     ├── LaunchUnityWithRenderDoc.bat                  # Unity Editor を -load-renderdoc 付きで起動
-    └── LaunchSpecBuildWithRenderDoc.bat              # Standalone Spec ビルドを renderdoccmd capture で起動
+    ├── LaunchSpecBuildWithRenderDoc.bat              # Standalone Spec ビルドを renderdoccmd capture で起動
+    ├── ExportRenderDocTimings.py                     # RenderDoc EventGPUDuration 自動分類・CSV/TXT 出力
+    └── RenderDocExtension/rto_timing_exporter/       # QRenderDoc 自動エクスポート用拡張機能
 ```
 
 ### 2.2 クラス相関図
@@ -221,6 +226,59 @@ Editor 上で Profile Analyzer 記録を実行した状態における定常フ�
 | **`PlayerLoop` (med / p95)** | `-` | `2.405 / 4.086 ms` | **`2.358 / 3.820 ms`** |
 | **`TotalFrame` (med)** | `3.960 ms` | `4.054 ms` (`246.7 FPS`) | **`3.984 ms` (`251.0 FPS`)** |
 | **`RT InitBuf` / `PlayerLoop GC` (med)** | `0` / `-` | `0` / `62 B/f` | **`0` / `62 B/f`** |
+
+</details>
+
+### 4.6 Standalone 連続計測・工程別計測結果（Nsight Systems / RenderDoc）
+
+`RealTimeOcclusionDemo.exe -spec-mode`（両眼各 `3840×2160`、合計 `16,588,800` 画素、RTX 4080 / Core i9-13900KF / Windows 11）において、**オクルージョン OFF（通常 URP）**・**最適化なし（全画素探索）**・**最適化あり（提案手法）** の 3 条件を計測しました。
+
+1. **シーン統計（`PCDSceneStatsRecorder` / 定常 `10.001 s`, `3,484` フレーム）**
+
+| 指標 | 中央値 | 平均 ± 標準偏差 | 画面占有率（中央値） |
+|:---|---:|---:|---:|
+| 手の三次元点群数 (`HandPointCount`) | `336,551` 点 | `336,551.0 ± 0.0` 点 | — |
+| 仮想オブジェクト評価画素 ($\mathcal{P}_{\mathrm{virt}}$) | `242,175` 画素 | `247,583.4 ± 16,773.3` 画素 | **`1.46%`** |
+| 手点群画素 ($\mathcal{P}_{\mathrm{meas}}$) | `340,709` 画素 | `338,817.8 ± 3,459.4` 画素 | **`2.05%`** |
+| 背景画素 ($\mathcal{P}_{\mathrm{bg}}$) | `16,007,114` 画素 | `16,002,398.8 ± 15,990.1` 画素 | **`96.49%`** |
+
+※各項目の独立した中央値のため、中央値の和は両眼総画素数 `16,588,800` とは厳密には一致しません（平均値の和は一致します）。探索除外対象（$\mathcal{P}_{\mathrm{meas}} + \mathcal{P}_{\mathrm{bg}}$）は中央値で **`98.54%`** です。
+
+2. **システム全体性能（Nsight Systems：`Mode B`, 定常 10 秒間連続計測）**
+
+同一基準（`DXGI_API` `Present` 完了間隔、`GPU_METRICS` `GR Active` 換算、`SCHED_EVENTS` 実稼働時間）で集計した結果です。
+
+| 評価指標 | オクルージョン OFF<br>（通常 URP） | 最適化なし<br>（全画素探索） | 最適化あり<br>（提案手法） |
+|:---|---:|---:|---:|
+| **総フレーム数** (10 s) | `4,939` | `3,141` | `3,745` |
+| **1フレーム時間（中央値）** [ms] | **`1.914`** | `3.041` | `2.520` |
+| **1フレーム時間（平均 ± SD）** [ms] | `2.022 ± 0.448` | `3.179 ± 0.738` | `2.668 ± 0.658` |
+| **1フレーム時間（P95 / P99）** [ms] | `2.820 / 3.334` | `4.390 / 5.166` | `3.796 / 4.307` |
+| **フレームレート（実測平均 / 中央値換算）** [fps] | **`494.61 / 522.38`** | `314.61 / 328.88` | `374.83 / 396.76` |
+| **GPU 処理時間（中央値）** [ms] | **`1.845`** | `2.972` | `2.468` |
+| **GPU 処理時間（平均 ± SD）** [ms] | `1.895 ± 0.403` | `3.089 ± 0.639` | `2.592 ± 0.590` |
+| **CPU `Unity Main Thread`（中央値）** [ms] | **`0.932`** | `1.208` | `1.166` |
+| **CPU `UnityGfxDeviceWorker`（中央値）** [ms] | **`1.398`** | `2.420` | `1.934` |
+
+<details>
+<summary>RenderDoc（`EventGPUDuration` / 10 フレーム単独実行時間，両眼合計）工程別内訳</summary>
+
+数値は **中央値（平均 ± 標準偏差）** [ms] です（`warmup=1`, `replay=3` 回中央値）。
+
+| GPU 処理工程 | オクルージョン OFF<br>（通常 URP） | 最適化なし<br>（全画素探索） | 最適化あり<br>（提案手法） |
+|:---|---:|---:|---:|
+| **視覚描画 + SRD 立体視合成** (`Draw_And_SRD_Total`) | `1.069` (`1.080 ± 0.034`) | `1.027` (`1.036 ± 0.030`) | `1.027` (`1.036 ± 0.032`) |
+| **HCD 触覚衝突判定合計** (`HCD_HapticsCollision_Total`) | `0.672` (`0.790 ± 0.352`) | `0.673` (`0.912 ± 0.489`) | `0.339` (`0.612 ± 0.548`) |
+| 　└ `HCD_CheckCollisionMesh` | `0.637` (`0.754 ± 0.346`) | `0.644` (`0.879 ± 0.484`) | `0.312` (`0.582 ± 0.542`) |
+| **RealSense 点群統合** (`RsMergePoints`) | `0.028` (`0.028 ± 0.001`) | `0.028` (`0.028 ± 0.001`) | `0.028` (`0.028 ± 0.001`) |
+| **PCD 遮蔽処理合計** (`PCD_Occlusion_Pipeline_Total`) | **`0.000`** | `2.327` (`2.342 ± 0.057`) | `0.843` (`0.851 ± 0.025`) |
+| 　└ `ComputeOcclusion`（遮蔽判定コア） | **`0.000`** | `1.666` (`1.681 ± 0.046`) | `0.189` (`0.192 ± 0.016`) |
+| 　└ 前処理・密度・LOD・深度ピラミッド | **`0.000`** | `0.660` (`0.662 ± 0.012`) | `0.655` (`0.658 ± 0.010`) |
+| **その他**（Clear / Copy / Present・Skinning） | `0.067` | `0.050` | `0.048` |
+| **全 GPU イベント合計** | **`1.838`** (`1.966 ± 0.345`) | `4.108` (`4.368 ± 0.540`) | `2.354` (`2.575 ± 0.548`) |
+
+* 通常 URP（`1.914 ms`）に対する提案手法（`2.520 ms`）の追加コストは実動作中央値で **`+0.606 ms`** に収まります（最適化なしでは `+1.127 ms`）。
+* **`ComputeOcclusion` の短縮幅が RenderDoc（`-1.477 ms`）と Nsight Systems（`-0.51 ms` 相当）で異なる理由**: RenderDoc の `EventGPUDuration` リプレイ計測ではイベント分離・同期挿入に伴うキャッシュ挙動や計測環境の差異が、全画素（`1,659` 万画素）へ高密度なメモリ参照を行う最適化なし条件の `ComputeOcclusion` に強く表れるためです（実連続動作時の他工程との並列オーバーラップも一部寄与します）。絶対的なフレーム時間短縮量は **Nsight Systems**、工程ごとの寄与切り分けは **RenderDoc** で評価してください。
 
 </details>
 
